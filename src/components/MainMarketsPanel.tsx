@@ -40,6 +40,7 @@ import {
 } from '../lib/tableTypography'
 import { AveragePriceTooltip } from './AveragePriceTooltip'
 import { BookmakerLogo } from './BookmakerLogo'
+import { GeniusSportsMark } from './GeniusSportsMark'
 import { TruncatedText } from './TruncatedText'
 import { CollapsibleSection } from './CollapsibleSection'
 
@@ -581,7 +582,7 @@ function MarketPriceTable({
     id: MainMarketPriceRowId
     label: string
   }> = [
-    { id: 'bm0', label: 'BM0' },
+    { id: 'bm0', label: '' },
     { id: 'primary', label: '' },
     { id: 'avg', label: 'AVG' },
   ]
@@ -614,7 +615,9 @@ function MarketPriceTable({
           {rows.map((row) => (
             <tr key={row.id}>
               <td className={`px-1 py-0.5 ${TABLE_ROW_LABEL_CLASS}`}>
-                {row.id === 'primary' ? (
+                {row.id === 'bm0' ? (
+                  <GeniusSportsMark size="sm" />
+                ) : row.id === 'primary' ? (
                   <BookmakerLogo bookmaker={bookmaker} size="sm" />
                 ) : row.label ? (
                   <TruncatedText className="block">{row.label}</TruncatedText>
