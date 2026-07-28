@@ -45,12 +45,11 @@ export function GeniusSportsMark({
         onMouseEnter={showPopover}
         onMouseLeave={clearAnchor}
       >
-        {/* Crop the circular G from the left of the official wordmark. */}
         <img
-          src="/genius-sports-logo.png"
+          src="/genius-sports-mark.png"
           alt="Genius Sports"
           title="Genius Sports"
-          className={`${markClass(size)} shrink-0 rounded-[2px] object-cover object-left brightness-0 dark:invert`}
+          className={`${markClass(size)} shrink-0 object-contain`}
         />
       </span>
 
