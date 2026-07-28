@@ -31,6 +31,12 @@ import {
   type ProposalMap,
   type ProposalSummary,
 } from '../lib/proposals'
+import {
+  buildAttentionCellKeys,
+  findNextAttentionCellKey,
+  findNextCellKey,
+  focusStrengthInput,
+} from '../lib/cellNavigation'
 import type { TradingTier } from '../lib/tradingTier'
 import {
   buildTradingFixtureBundles,
@@ -333,17 +339,103 @@ export function TradingView({ tier }: TradingViewProps) {
     [],
   )
 
+  const orderedCellKeys = useMemo(
+    () => filteredCellRows.map((row) => row.cellKey),
+    [filteredCellRows],
+  )
+
+  const focusCellKey = useCallback(
+    (nextKey: string) => {
+      const nextIndex = orderedCellKeys.indexOf(nextKey)
+      if (nextIndex === -1) return
+
+      const nextPage = Math.floor(nextIndex / PAGE_SIZE)
+      if (nextPage !== page) {
+        setPage(nextPage)
+      }
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => focusStrengthInput(nextKey))
+      })
+    },
+    [orderedCellKeys, page],
+  )
+
+  const navigateToNextCell = useCallback(
+    (currentKey: string) => {
+      const nextKey = findNextCellKey(orderedCellKeys, currentKey)
+      if (nextKey) focusCellKey(nextKey)
+    },
+    [orderedCellKeys, focusCellKey],
+  )
+
+  const navigateToNextAttention = useCallback(
+    (
+      currentKey: string,
+      pending?: { playerId: string; marketKey: MarketKey; strength: number },
+    ) => {
+      const visiblePlayers = [
+        ...new Map(
+          filteredCellRows.map((row) => [row.player.id, row.player]),
+        ).values(),
+      ]
+
+      const attentionKeys = buildAttentionCellKeys(
+        visiblePlayers,
+        new Set(
+          Object.keys(
+            mergePendingProposal(
+              proposals,
+              pending,
+              visiblePlayers,
+              strengthMode,
+              maxStrengthInMatch,
+            ),
+          ),
+        ),
+        strengthMode,
+        maxStrengthInMatch,
+      )
+
+      const visibleAttentionKeys = new Set(
+        [...attentionKeys].filter((key) => orderedCellKeys.includes(key)),
+      )
+
+      const nextKey = findNextAttentionCellKey(
+        orderedCellKeys,
+        visibleAttentionKeys,
+        currentKey,
+      )
+      if (nextKey) focusCellKey(nextKey)
+    },
+    [
+      filteredCellRows,
+      orderedCellKeys,
+      proposals,
+      strengthMode,
+      maxStrengthInMatch,
+      focusCellKey,
+    ],
+  )
+
   const renderMarketCellHandlers = (
     playerId: string,
     marketKey: MarketKey,
-    _cellKey: string,
+    cellKey: string,
   ) => ({
     onProposeStrength: (strength: number) =>
       proposeStrength(playerId, marketKey, strength),
     onSubmitProposals: (strength: number) => {
       submitAllProposals({ playerId, marketKey, strength })
+      navigateToNextCell(cellKey)
     },
-    onNavigateToNextAttention: () => {},
+    onNavigateToNextAttention: (pendingStrength?: number) =>
+      navigateToNextAttention(
+        cellKey,
+        pendingStrength === undefined
+          ? undefined
+          : { playerId, marketKey, strength: pendingStrength },
+      ),
     onSuspendedChange: (suspended: boolean) =>
       handlePlayerMarketSuspendedChange(playerId, marketKey, suspended),
   })

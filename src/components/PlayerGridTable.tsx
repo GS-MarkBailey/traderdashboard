@@ -34,6 +34,7 @@ import {
   buildAttentionCellKeys,
   buildOrderedCellKeys,
   findNextAttentionCellKey,
+  findNextCellKey,
   focusStrengthInput,
 } from '../lib/cellNavigation'
 import type { TradingTier } from '../lib/tradingTier'
@@ -441,7 +442,10 @@ export function PlayerGridTable({
     onSubmitProposals: (strength: number) => {
       const pending = { playerId, marketKey, strength }
       submitAllProposals(pending)
-      navigateToNextAttention(cellKey, pending, true)
+      const nextKey = findNextCellKey(orderedCellKeys, cellKey)
+      if (nextKey) {
+        requestAnimationFrame(() => focusStrengthInput(nextKey))
+      }
     },
     onNavigateToNextAttention: (pendingStrength?: number) =>
       navigateToNextAttention(

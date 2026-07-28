@@ -85,6 +85,19 @@ export function findNextAttentionCellKey(
   return null
 }
 
+export function findNextCellKey(
+  orderedKeys: string[],
+  currentKey: string,
+): string | null {
+  if (orderedKeys.length === 0) return null
+
+  const currentIndex = orderedKeys.indexOf(currentKey)
+  if (currentIndex === -1) return orderedKeys[0] ?? null
+  if (orderedKeys.length === 1) return orderedKeys[0] ?? null
+
+  return orderedKeys[(currentIndex + 1) % orderedKeys.length] ?? null
+}
+
 export function focusStrengthInput(cellKey: string): void {
   const el = document.querySelector<HTMLInputElement>(
     `[data-strength-input][data-cell-key="${CSS.escape(cellKey)}"]`,
