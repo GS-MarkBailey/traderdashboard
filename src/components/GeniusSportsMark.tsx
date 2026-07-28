@@ -49,7 +49,14 @@ export function GeniusSportsMark({
           src="/genius-sports-mark.png"
           alt="Genius Sports"
           title="Genius Sports"
-          className={`${markClass(size)} shrink-0 object-contain`}
+          className={`${markClass(size)} shrink-0 object-contain dark:hidden`}
+        />
+        <img
+          src="/genius-sports-mark-white.png"
+          alt=""
+          aria-hidden
+          title="Genius Sports"
+          className={`${markClass(size)} hidden shrink-0 object-contain dark:block`}
         />
       </span>
 
