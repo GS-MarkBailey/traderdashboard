@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ProposalSummary } from '../lib/proposals'
 import { formatStrength } from '../lib/pricing'
 import { TruncatedText } from './TruncatedText'
@@ -61,29 +62,11 @@ export function ProposalsPopover({
 
   if (!visible) return null
 
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-        className={`relative rounded-lg border px-3 py-2 text-sm font-medium shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-          count > 0
-            ? 'border-app-focus bg-app-selected-bg text-app-selected-text hover:bg-app-selected-hover'
-            : 'border-app-border bg-app-surface text-app-text-secondary hover:bg-app-hover'
-        }`}
-      >
-        Proposals
-        {count > 0 && (
-          <span className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-[#2563eb] px-1.5 py-0.5 text-[11px] font-bold text-white">
-            {count}
-          </span>
-        )}
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-app-border bg-app-surface shadow-lg">
-          <div className="border-b border-gray-100 px-4 py-3">
+  return createPortal(
+    <div ref={containerRef} className="fixed right-4 bottom-4 z-[80] flex flex-col items-end gap-2">
+      {open ? (
+        <div className="w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-app-border bg-app-surface shadow-lg">
+          <div className="border-b border-app-border px-4 py-3">
             <h2 className="text-sm font-semibold text-app-text">Price proposals</h2>
             <p className="mt-0.5 text-xs text-app-text-muted">
               {count === 0
@@ -98,7 +81,7 @@ export function ProposalsPopover({
                 Changes will appear here before you submit.
               </div>
             ) : (
-              <ul className="divide-y divide-gray-100">
+              <ul className="divide-y divide-app-border">
                 {proposals.map((proposal) => (
                   <li
                     key={proposal.key}
@@ -150,7 +133,7 @@ export function ProposalsPopover({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-app-muted px-4 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-app-border bg-app-muted px-4 py-3">
             <button
               type="button"
               onClick={onRejectAll}
@@ -169,7 +152,26 @@ export function ProposalsPopover({
             </button>
           </div>
         </div>
-      )}
-    </div>
+      ) : null}
+
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((current) => !current)}
+        className={`relative inline-flex items-center rounded-full border px-4 py-2.5 text-sm font-medium shadow-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+          count > 0
+            ? 'border-app-focus bg-app-selected-bg text-app-selected-text hover:bg-app-selected-hover'
+            : 'border-app-border bg-app-surface text-app-text-secondary hover:bg-app-hover'
+        }`}
+      >
+        Proposals
+        {count > 0 ? (
+          <span className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-[#2563eb] px-1.5 py-0.5 text-[11px] font-bold text-white">
+            {count}
+          </span>
+        ) : null}
+      </button>
+    </div>,
+    document.body,
   )
 }
