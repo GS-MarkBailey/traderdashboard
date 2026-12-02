@@ -1,9 +1,14 @@
 import type {
   MainMarketSettings,
+  MarketKey,
   Player,
   StrengthMode,
 } from '../types/trading'
-import type { TradingFixtureBundle } from './cellFilters'
+import { MARKET_COLUMNS } from '../types/trading'
+import {
+  type FilteredCellRow,
+  type TradingFixtureBundle,
+} from './cellFilters'
 import type { TradingTier } from './tradingTier'
 import {
   isMainSectionVisibleForTier,
@@ -16,10 +21,23 @@ import {
 } from './mainMarketHealth'
 import {
   buildMarketHealthSnapshot,
+  getCellHealthStatus,
   type CellHealthIssue,
   type CellHealthStatus,
 } from './marketHealth'
-import type { ProposalMap } from './proposals'
+import {
+  calculatePriceFromStrength,
+  getEffectiveStrength,
+} from './pricing'
+import { comparePlayersDefaultOrder } from './playerSort'
+import { proposalKey, type ProposalMap } from './proposals'
+
+export interface MainMarketAlertBundle {
+  fixtureId: string
+  fixtureLabel: string
+  competition: string
+  settings: MainMarketSettings
+}
 
 export type AlertSource = 'main' | 'player'
 
@@ -189,6 +207,106 @@ export function buildAlertsSnapshot(
     alerts,
     overallStatus,
   }
+}
+
+function playerCellKind(
+  player: Player,
+  marketKey: MarketKey,
+  proposals: ProposalMap,
+  strengthMode: StrengthMode,
+  maxStrengthInMatch: number,
+): AlertKind | null {
+  const market = player.markets[marketKey]
+  const strength = proposals[proposalKey(player.id, marketKey)]?.strength ?? market.strength
+  const ourPrice = calculatePriceFromStrength(
+    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+  )
+  return playerKind(getCellHealthStatus(market, ourPrice))
+}
+
+export function buildPlayerAlertRows(
+  players: Player[],
+  proposals: ProposalMap,
+  strengthMode: StrengthMode,
+  maxStrengthInMatch: number,
+  options?: {
+    fixtureId?: string
+    competition?: string
+    kindFilter?: AlertKind | 'all'
+  },
+): FilteredCellRow[] {
+  const kindFilter = options?.kindFilter ?? 'all'
+  const rows: FilteredCellRow[] = []
+
+  for (const player of [...players].sort(comparePlayersDefaultOrder)) {
+    for (const column of MARKET_COLUMNS) {
+      const kind = playerCellKind(
+        player,
+        column.key,
+        proposals,
+        strengthMode,
+        maxStrengthInMatch,
+      )
+      if (!kind) continue
+      if (kindFilter !== 'all' && kind !== kindFilter) continue
+
+      rows.push({
+        player,
+        marketKey: column.key,
+        marketLabel: column.label,
+        cellKey: proposalKey(player.id, column.key),
+        fixtureId: options?.fixtureId,
+        competition: options?.competition,
+      })
+    }
+  }
+
+  return rows
+}
+
+export function buildTradingPlayerAlertRows(
+  bundles: TradingFixtureBundle[],
+  proposals: ProposalMap,
+  strengthMode: StrengthMode,
+  maxStrengthInMatch: number,
+  kindFilter: AlertKind | 'all' = 'all',
+): FilteredCellRow[] {
+  const rows: FilteredCellRow[] = []
+
+  for (const bundle of bundles) {
+    rows.push(
+      ...buildPlayerAlertRows(
+        bundle.players,
+        proposals,
+        strengthMode,
+        maxStrengthInMatch,
+        {
+          fixtureId: bundle.fixtureId,
+          competition: bundle.competition,
+          kindFilter,
+        },
+      ),
+    )
+  }
+
+  return rows.sort(
+    (left, right) =>
+      (left.competition ?? '').localeCompare(right.competition ?? '') ||
+      (left.fixtureId ?? '').localeCompare(right.fixtureId ?? '') ||
+      comparePlayersDefaultOrder(left.player, right.player) ||
+      left.marketLabel.localeCompare(right.marketLabel),
+  )
+}
+
+export function buildMainMarketAlertBundles(
+  bundles: TradingFixtureBundle[],
+): MainMarketAlertBundle[] {
+  return bundles.map((bundle) => ({
+    fixtureId: bundle.fixtureId,
+    fixtureLabel: `${bundle.fixture.homeTeam} vs ${bundle.fixture.awayTeam}`,
+    competition: bundle.competition,
+    settings: bundle.mainMarkets,
+  }))
 }
 
 export function withResolvedAlertsRemoved(

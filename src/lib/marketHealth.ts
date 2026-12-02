@@ -235,7 +235,7 @@ export function buildMarketHealthSnapshot(
         columnStats.issueCells += 1
       }
 
-      if (status !== 'healthy' && status !== 'suspended') {
+      if (status !== 'healthy') {
         issues.push({
           playerId: player.id,
           playerName: player.name,

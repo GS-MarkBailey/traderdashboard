@@ -1,32 +1,105 @@
-import { useCallback, useMemo, useState } from 'react'
-import type { MainMarketSettings, Player, StrengthMode } from '../types/trading'
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
+import type {
+  MainMarketSectionId,
+  MainMarketSettings,
+  MarketKey,
+  Player,
+  StrengthMode,
+} from '../types/trading'
+import { MARKET_COLUMNS } from '../types/trading'
 import type { TradingTier } from '../lib/tradingTier'
 import {
   buildAlertsSnapshot,
+  buildPlayerAlertRows,
   withResolvedAlertsRemoved,
   type AlertKind,
   type AlertSource,
-  type AggregatedAlert,
   type AlertsSnapshot,
+  type MainMarketAlertBundle,
 } from '../lib/alerts'
-import { getMaxStrengthInMatch } from '../lib/marketHealth'
-import type { ProposalMap } from '../lib/proposals'
+import type { FilteredCellRow } from '../lib/cellFilters'
 import {
-  TABLE_BODY_CLASS,
-  TABLE_CELL_CLASS,
-  TABLE_HEAD_CELL_CLASS,
-  TABLE_MICRO_META_CLASS,
-} from '../lib/tableTypography'
-import { TruncatedText } from './TruncatedText'
+  buildAttentionCellKeys,
+  findNextAttentionCellKey,
+  findNextCellKey,
+  focusStrengthInput,
+} from '../lib/cellNavigation'
+import { getCellHealthStatus, getMaxStrengthInMatch } from '../lib/marketHealth'
+import {
+  applyProposalsToPlayers,
+  mergePendingProposal,
+  parseProposalKey,
+  proposalKey,
+  type ProposalMap,
+  type ProposalSummary,
+} from '../lib/proposals'
+import {
+  calculatePriceFromStrength,
+  formatPrice,
+  getEffectiveStrength,
+  strengthChangesPrice,
+} from '../lib/pricing'
+import {
+  getMainSectionForPlayerMarket,
+  getMainSectionStatusForPlayerMarket,
+  isMainSectionLocked,
+  isPlayerMarketEffectivelySuspended,
+  syncMainSectionStrengthsFromPlayerMarket,
+} from '../lib/mainMarketPlayerSync'
+import { TABLE_MICRO_META_CLASS } from '../lib/tableTypography'
+import { MainMarketIssuesPanel } from './MainMarketIssuesPanel'
+import { PlayerListTable } from './PlayerListTable'
+import { ProposalsPopover } from './ProposalsPopover'
+
+interface CellHandlers {
+  onProposeStrength: (strength: number) => void
+  onSubmitProposals: (strength: number) => void
+  onNavigateToNextAttention: (pendingStrength?: number) => void
+  onSuspendedChange: (suspended: boolean) => void
+}
 
 interface AlertsPanelProps {
   players?: Player[]
+  setPlayers?: Dispatch<SetStateAction<Player[]>>
   proposals?: ProposalMap
+  setProposals?: Dispatch<SetStateAction<ProposalMap>>
+  setMainMarkets?: Dispatch<SetStateAction<MainMarketSettings>>
   strengthMode?: StrengthMode
   mainMarkets?: MainMarketSettings
   tier: TradingTier
   snapshot?: AlertsSnapshot
+  mainMarketBundles?: MainMarketAlertBundle[]
+  playerIssueRows?: FilteredCellRow[]
+  showFixtureColumns?: boolean
   description?: string
+  getCellHandlers?: (
+    playerId: string,
+    marketKey: MarketKey,
+    cellKey: string,
+  ) => CellHandlers
+  getMarketSuspensionProps?: (
+    marketKey: MarketKey,
+    marketSuspended: boolean,
+  ) => {
+    mainSectionLocked: boolean
+    effectivelySuspended: boolean
+  }
+  onApplyMainMarketSectionStrength?: (
+    sectionId: MainMarketSectionId,
+    slotIndex: number,
+    strength: number,
+    fixtureId?: string,
+  ) => void
+  proposalSummaries?: ProposalSummary[]
+  onConfirmAllProposals?: () => void
+  onRejectAllProposals?: () => void
+  onRejectProposal?: (key: string) => void
 }
 
 type SourceFilter = 'all' | AlertSource
@@ -46,40 +119,6 @@ const KIND_FILTERS: { value: KindFilter; label: string }[] = [
   { value: 'multiple', label: 'Price + Line' },
   { value: 'suspended', label: 'Suspended' },
 ]
-
-const KIND_BADGE: Record<AlertKind, { label: string; className: string }> = {
-  unpriced: {
-    label: 'Unpriced',
-    className: 'bg-app-issue-red-bg text-app-issue-red-text',
-  },
-  price: {
-    label: 'Price drift',
-    className: 'bg-app-issue-price-bg text-app-issue-price-text',
-  },
-  line: {
-    label: 'Line',
-    className: 'bg-app-issue-price-bg text-app-issue-price-text',
-  },
-  multiple: {
-    label: 'Price + Line',
-    className: 'bg-app-issue-soft text-app-issue-price-text',
-  },
-  suspended: {
-    label: 'Suspended',
-    className: 'bg-app-issue-amber-bg text-app-issue-amber-text',
-  },
-}
-
-const SOURCE_BADGE: Record<AlertSource, { label: string; className: string }> = {
-  main: {
-    label: 'Main',
-    className: 'bg-app-subtle text-app-text-secondary',
-  },
-  player: {
-    label: 'Player',
-    className: 'bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  },
-}
 
 const STATUS_BANNER = {
   healthy: {
@@ -131,93 +170,45 @@ function FilterChip({
   )
 }
 
-function AlertRow({
-  alert,
-  showFixture,
-  onResolve,
-}: {
-  alert: AggregatedAlert
-  showFixture: boolean
-  onResolve: (id: string) => void
-}) {
-  const kindBadge = KIND_BADGE[alert.kind]
-  const sourceBadge = SOURCE_BADGE[alert.source]
+function rowMatchesKind(
+  row: FilteredCellRow,
+  kindFilter: KindFilter,
+  proposals: ProposalMap,
+  strengthMode: StrengthMode,
+  maxStrengthInMatch: number,
+): boolean {
+  if (kindFilter === 'all') return true
 
-  return (
-    <tr className="border-t border-app-border hover:bg-app-muted">
-      <td className={TABLE_CELL_CLASS}>
-        <span
-          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${sourceBadge.className}`}
-        >
-          {sourceBadge.label}
-        </span>
-      </td>
-      {showFixture ? (
-        <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-          <div className="min-w-0">
-            <TruncatedText className="block font-medium text-app-text">
-              {alert.fixtureLabel ?? '—'}
-            </TruncatedText>
-            {alert.competition ? (
-              <TruncatedText className="mt-0.5 block text-app-text-muted">
-                {alert.competition}
-              </TruncatedText>
-            ) : null}
-          </div>
-        </td>
-      ) : null}
-      <td className={TABLE_CELL_CLASS}>
-        <div className="flex min-w-0 items-center gap-1.5">
-          {alert.teamBadge ? (
-            <span
-              className={`inline-flex shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${
-                alert.team === 'home'
-                  ? 'bg-red-100 text-app-issue-red-text'
-                  : 'bg-blue-100 text-blue-800'
-              }`}
-            >
-              {alert.teamBadge}
-            </span>
-          ) : null}
-          <TruncatedText className="font-medium text-app-text">
-            {alert.title}
-          </TruncatedText>
-        </div>
-      </td>
-      <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-        <TruncatedText className="block">{alert.subtitle}</TruncatedText>
-      </td>
-      <td className={TABLE_CELL_CLASS}>
-        <span
-          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
-        >
-          {kindBadge.label}
-        </span>
-      </td>
-      <td className={`${TABLE_CELL_CLASS} text-app-text-muted`}>
-        <TruncatedText className="block">{alert.detail}</TruncatedText>
-      </td>
-      <td className={`${TABLE_CELL_CLASS} text-right`}>
-        <button
-          type="button"
-          onClick={() => onResolve(alert.id)}
-          className="inline-flex items-center rounded-md border border-app-border bg-app-surface px-2.5 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-input-border hover:bg-app-muted"
-        >
-          Resolve
-        </button>
-      </td>
-    </tr>
+  const market = row.player.markets[row.marketKey]
+  const strength =
+    proposals[proposalKey(row.player.id, row.marketKey)]?.strength ?? market.strength
+  const ourPrice = calculatePriceFromStrength(
+    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
   )
+  return getCellHealthStatus(market, ourPrice) === kindFilter
 }
 
 export function AlertsPanel({
   players = [],
+  setPlayers,
   proposals = {},
+  setProposals,
+  setMainMarkets,
   strengthMode = 'absolute',
   mainMarkets,
   tier,
   snapshot: snapshotProp,
-  description = 'Aggregated main market and player market issues for this fixture',
+  mainMarketBundles: mainMarketBundlesProp,
+  playerIssueRows: playerIssueRowsProp,
+  showFixtureColumns = false,
+  description = 'Aggregated main market and player market issues — edit strengths inline to resolve',
+  getCellHandlers: getCellHandlersProp,
+  getMarketSuspensionProps: getMarketSuspensionPropsProp,
+  onApplyMainMarketSectionStrength: onApplyMainMarketSectionStrengthProp,
+  proposalSummaries: proposalSummariesProp,
+  onConfirmAllProposals,
+  onRejectAllProposals,
+  onRejectProposal,
 }: AlertsPanelProps) {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
@@ -278,41 +269,341 @@ export function AlertsPanel({
     return count
   }, [rawSnapshot.alerts, resolvedIds])
 
-  const showFixture = snapshot.alerts.some((alert) => Boolean(alert.fixtureLabel))
+  const filteredPlayerIssueRows = useMemo(() => {
+    const rows =
+      playerIssueRowsProp ??
+      buildPlayerAlertRows(players, proposals, strengthMode, maxStrengthInMatch, {
+        kindFilter: 'all',
+      })
 
-  const filteredAlerts = useMemo(
-    () =>
-      snapshot.alerts.filter((alert) => {
-        if (sourceFilter !== 'all' && alert.source !== sourceFilter) return false
-        if (kindFilter !== 'all' && alert.kind !== kindFilter) return false
-        return true
-      }),
-    [snapshot.alerts, sourceFilter, kindFilter],
+    return rows.filter((row) =>
+      rowMatchesKind(row, kindFilter, proposals, strengthMode, maxStrengthInMatch),
+    )
+  }, [
+    playerIssueRowsProp,
+    players,
+    proposals,
+    strengthMode,
+    maxStrengthInMatch,
+    kindFilter,
+  ])
+
+  const mainMarketBundles = useMemo((): MainMarketAlertBundle[] => {
+    if (mainMarketBundlesProp) return mainMarketBundlesProp
+    if (!mainMarkets) return []
+    return [
+      {
+        fixtureId: '',
+        fixtureLabel: '',
+        competition: '',
+        settings: mainMarkets,
+      },
+    ]
+  }, [mainMarketBundlesProp, mainMarkets])
+
+  const mainKindFilter: AlertKind | 'all' =
+    kindFilter === 'line' || kindFilter === 'multiple' ? 'all' : kindFilter
+
+  const orderedCellKeys = useMemo(
+    () => filteredPlayerIssueRows.map((row) => row.cellKey),
+    [filteredPlayerIssueRows],
   )
 
-  const resolveAlert = useCallback((id: string) => {
-    setResolvedIds((prev) => {
-      if (prev.has(id)) return prev
-      const next = new Set(prev)
-      next.add(id)
-      return next
-    })
-  }, [])
+  const localProposeStrength = useCallback(
+    (playerId: string, marketKey: MarketKey, strength: number) => {
+      if (!setProposals) return
+      const player = players.find((entry) => entry.id === playerId)
+      const committedStrength = player?.markets[marketKey].strength ?? 0
+      const key = proposalKey(playerId, marketKey)
 
-  const resolveFiltered = useCallback(() => {
-    if (filteredAlerts.length === 0) return
-    setResolvedIds((prev) => {
-      const next = new Set(prev)
-      for (const alert of filteredAlerts) next.add(alert.id)
-      return next
-    })
-  }, [filteredAlerts])
+      setProposals((current) => {
+        const hasPriceChange = strengthChangesPrice(
+          committedStrength,
+          strength,
+          strengthMode,
+          maxStrengthInMatch,
+        )
 
-  const restoreResolved = useCallback(() => {
-    setResolvedIds(new Set())
-  }, [])
+        if (!hasPriceChange) {
+          if (!(key in current)) return current
+          const { [key]: _, ...rest } = current
+          return rest
+        }
+
+        return { ...current, [key]: { strength } }
+      })
+    },
+    [players, strengthMode, maxStrengthInMatch, setProposals],
+  )
+
+  const localSubmitAllProposals = useCallback(
+    (pending?: { playerId: string; marketKey: MarketKey; strength: number }) => {
+      if (!setProposals || !setPlayers) return
+
+      setProposals((currentProposals) => {
+        setPlayers((currentPlayers) => {
+          const toApply = mergePendingProposal(
+            currentProposals,
+            pending,
+            currentPlayers,
+            strengthMode,
+            maxStrengthInMatch,
+          )
+
+          if (Object.keys(toApply).length === 0) {
+            return currentPlayers
+          }
+
+          const nextPlayers = applyProposalsToPlayers(currentPlayers, toApply)
+
+          if (setMainMarkets) {
+            setMainMarkets((currentMain) => {
+              let nextMain = currentMain
+              for (const key of Object.keys(toApply)) {
+                const { marketKey } = parseProposalKey(key)
+                nextMain = syncMainSectionStrengthsFromPlayerMarket(
+                  nextMain,
+                  nextPlayers,
+                  marketKey,
+                )
+              }
+              return nextMain
+            })
+          }
+
+          return nextPlayers
+        })
+
+        return {}
+      })
+    },
+    [setProposals, setPlayers, setMainMarkets, strengthMode, maxStrengthInMatch],
+  )
+
+  const localNavigateToNextAttention = useCallback(
+    (
+      currentKey: string,
+      pending?: { playerId: string; marketKey: MarketKey; strength: number },
+    ) => {
+      const visiblePlayers = [
+        ...new Map(
+          filteredPlayerIssueRows.map((row) => [row.player.id, row.player]),
+        ).values(),
+      ]
+
+      const attentionKeys = buildAttentionCellKeys(
+        visiblePlayers,
+        new Set(
+          Object.keys(
+            mergePendingProposal(
+              proposals,
+              pending,
+              visiblePlayers,
+              strengthMode,
+              maxStrengthInMatch,
+            ),
+          ),
+        ),
+        strengthMode,
+        maxStrengthInMatch,
+      )
+
+      const visibleAttentionKeys = new Set(
+        [...attentionKeys].filter((key) => orderedCellKeys.includes(key)),
+      )
+
+      const nextKey = findNextAttentionCellKey(
+        orderedCellKeys,
+        visibleAttentionKeys,
+        currentKey,
+      )
+      if (nextKey) {
+        requestAnimationFrame(() => focusStrengthInput(nextKey))
+      }
+    },
+    [
+      filteredPlayerIssueRows,
+      orderedCellKeys,
+      proposals,
+      strengthMode,
+      maxStrengthInMatch,
+    ],
+  )
+
+  const localHandleSuspendedChange = useCallback(
+    (playerId: string, marketKey: MarketKey, suspended: boolean) => {
+      if (!setPlayers) return
+
+      if (mainMarkets) {
+        const sectionId = getMainSectionForPlayerMarket(marketKey)
+        if (sectionId) {
+          const sectionStatus = mainMarkets.sectionStatus[sectionId] ?? 'trading'
+          if (isMainSectionLocked(sectionStatus)) return
+        }
+      }
+
+      setPlayers((currentPlayers) =>
+        currentPlayers.map((player) => {
+          if (player.id !== playerId) return player
+          return {
+            ...player,
+            markets: {
+              ...player.markets,
+              [marketKey]: {
+                ...player.markets[marketKey],
+                suspended,
+              },
+            },
+          }
+        }),
+      )
+    },
+    [setPlayers, mainMarkets],
+  )
+
+  const getCellHandlers = useCallback(
+    (playerId: string, marketKey: MarketKey, cellKey: string): CellHandlers => {
+      if (getCellHandlersProp) {
+        return getCellHandlersProp(playerId, marketKey, cellKey)
+      }
+
+      return {
+        onProposeStrength: (strength) =>
+          localProposeStrength(playerId, marketKey, strength),
+        onSubmitProposals: (strength) => {
+          localSubmitAllProposals({ playerId, marketKey, strength })
+          const nextKey = findNextCellKey(orderedCellKeys, cellKey)
+          if (nextKey) {
+            requestAnimationFrame(() => focusStrengthInput(nextKey))
+          }
+        },
+        onNavigateToNextAttention: (pendingStrength) =>
+          localNavigateToNextAttention(
+            cellKey,
+            pendingStrength === undefined
+              ? undefined
+              : { playerId, marketKey, strength: pendingStrength },
+          ),
+        onSuspendedChange: (suspended) =>
+          localHandleSuspendedChange(playerId, marketKey, suspended),
+      }
+    },
+    [
+      getCellHandlersProp,
+      localProposeStrength,
+      localSubmitAllProposals,
+      orderedCellKeys,
+      localNavigateToNextAttention,
+      localHandleSuspendedChange,
+    ],
+  )
+
+  const getMarketSuspensionProps = useCallback(
+    (marketKey: MarketKey, marketSuspended: boolean) => {
+      if (getMarketSuspensionPropsProp) {
+        return getMarketSuspensionPropsProp(marketKey, marketSuspended)
+      }
+
+      if (!mainMarkets) {
+        return {
+          mainSectionLocked: false,
+          effectivelySuspended: marketSuspended,
+        }
+      }
+
+      const sectionStatus = getMainSectionStatusForPlayerMarket(mainMarkets, marketKey)
+      return {
+        mainSectionLocked: isMainSectionLocked(sectionStatus),
+        effectivelySuspended: isPlayerMarketEffectivelySuspended(
+          marketSuspended,
+          sectionStatus,
+        ),
+      }
+    },
+    [getMarketSuspensionPropsProp, mainMarkets],
+  )
+
+  const proposalSummaries = useMemo((): ProposalSummary[] => {
+    if (proposalSummariesProp) return proposalSummariesProp
+
+    const playerById = new Map(players.map((player) => [player.id, player]))
+    const marketLabelByKey = new Map(
+      MARKET_COLUMNS.map((column) => [column.key, column.label]),
+    )
+    const summaries: ProposalSummary[] = []
+
+    for (const [key, proposal] of Object.entries(proposals)) {
+      const { playerId, marketKey } = parseProposalKey(key)
+      const player = playerById.get(playerId)
+      if (!player) continue
+
+      const market = player.markets[marketKey]
+      summaries.push({
+        key,
+        playerId,
+        playerName: player.name,
+        teamBadge: player.teamBadge,
+        marketKey,
+        marketLabel: marketLabelByKey.get(marketKey) ?? marketKey,
+        committedStrength: market.strength,
+        proposedStrength: proposal.strength,
+        committedPrice: formatPrice(
+          calculatePriceFromStrength(
+            getEffectiveStrength(market.strength, strengthMode, maxStrengthInMatch),
+          ),
+        ),
+        proposedPrice: formatPrice(
+          calculatePriceFromStrength(
+            getEffectiveStrength(proposal.strength, strengthMode, maxStrengthInMatch),
+          ),
+        ),
+      })
+    }
+
+    return summaries.sort((left, right) =>
+      left.playerName.localeCompare(right.playerName),
+    )
+  }, [
+    proposalSummariesProp,
+    players,
+    proposals,
+    strengthMode,
+    maxStrengthInMatch,
+  ])
+
+  const canEditPlayers =
+    Boolean(getCellHandlersProp) || Boolean(setPlayers && setProposals)
+  const canEditMain = Boolean(onApplyMainMarketSectionStrengthProp)
+
+  const showPlayerSection = sourceFilter !== 'main'
+  const showMainSection =
+    sourceFilter !== 'player' &&
+    (kindFilter === 'all' ||
+      kindFilter === 'unpriced' ||
+      kindFilter === 'price' ||
+      kindFilter === 'suspended')
 
   const banner = STATUS_BANNER[snapshot.overallStatus]
+
+  const confirmAll =
+    onConfirmAllProposals ??
+    (setPlayers && setProposals ? () => localSubmitAllProposals() : undefined)
+  const rejectAll =
+    onRejectAllProposals ??
+    (setProposals ? () => setProposals({}) : undefined)
+  const rejectOne =
+    onRejectProposal ??
+    (setProposals
+      ? (key: string) =>
+          setProposals((current) => {
+            if (!(key in current)) return current
+            const { [key]: _, ...rest } = current
+            return rest
+          })
+      : undefined)
+
+  const showProposals =
+    proposalSummaries.length > 0 && confirmAll && rejectAll && rejectOne
 
   return (
     <div className="min-w-0 w-full bg-app-surface">
@@ -323,25 +614,23 @@ export function AlertsPanel({
             <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>{description}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {showProposals ? (
+              <ProposalsPopover
+                proposals={proposalSummaries}
+                disabled={false}
+                visible
+                onConfirmAll={confirmAll}
+                onRejectAll={rejectAll}
+                onRejectOne={rejectOne}
+              />
+            ) : null}
             {resolvedCount > 0 ? (
               <button
                 type="button"
-                onClick={restoreResolved}
+                onClick={() => setResolvedIds(new Set())}
                 className="inline-flex items-center rounded-md border border-app-border bg-app-surface px-2.5 py-1 text-[11px] font-medium text-app-text-secondary transition-colors hover:border-app-input-border hover:text-app-text"
               >
-                Restore {resolvedCount.toLocaleString()} resolved
-              </button>
-            ) : null}
-            {filteredAlerts.length > 0 ? (
-              <button
-                type="button"
-                onClick={resolveFiltered}
-                className="inline-flex items-center rounded-md border border-app-border bg-app-surface px-2.5 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-input-border hover:bg-app-muted"
-              >
-                Resolve all
-                {sourceFilter !== 'all' || kindFilter !== 'all'
-                  ? ` (${filteredAlerts.length.toLocaleString()})`
-                  : ''}
+                Restore {resolvedCount.toLocaleString()} dismissed
               </button>
             ) : null}
             <span
@@ -379,10 +668,10 @@ export function AlertsPanel({
           </div>
           <div className="rounded-lg border border-app-border bg-app-muted px-3 py-2">
             <p className="text-[10px] font-medium uppercase tracking-wide text-app-text-muted">
-              Showing
+              Player rows
             </p>
             <p className="mt-0.5 text-lg font-semibold tabular-nums text-app-text">
-              {filteredAlerts.length}
+              {showPlayerSection ? filteredPlayerIssueRows.length : 0}
             </p>
           </div>
         </div>
@@ -426,45 +715,67 @@ export function AlertsPanel({
         </div>
       </div>
 
-      {filteredAlerts.length === 0 ? (
+      {snapshot.total === 0 ? (
         <div className="px-4 py-12 text-center text-sm text-app-text-muted sm:px-6">
-          {snapshot.total === 0
-            ? resolvedCount > 0
-              ? 'All alerts resolved.'
-              : 'No open alerts — main and player markets look healthy.'
-            : 'No alerts match the current filters.'}
+          {resolvedCount > 0
+            ? 'All alerts dismissed.'
+            : 'No open alerts — main and player markets look healthy.'}
         </div>
       ) : (
-        <div className="p-4 sm:px-6 sm:pb-6">
-          <div className="w-full max-w-full overflow-x-auto rounded-xl border border-app-border bg-app-surface">
-            <table
-              className={`w-full min-w-[40rem] border-collapse text-left ${TABLE_BODY_CLASS}`}
-            >
-              <thead>
-                <tr className="bg-app-muted">
-                  <th className={TABLE_HEAD_CELL_CLASS}>Source</th>
-                  {showFixture ? (
-                    <th className={TABLE_HEAD_CELL_CLASS}>Fixture</th>
-                  ) : null}
-                  <th className={TABLE_HEAD_CELL_CLASS}>Item</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Detail</th>
-                  <th className={`${TABLE_HEAD_CELL_CLASS} text-right`}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAlerts.map((alert) => (
-                  <AlertRow
-                    key={alert.id}
-                    alert={alert}
-                    showFixture={showFixture}
-                    onResolve={resolveAlert}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="flex flex-col gap-6 p-4 sm:px-6 sm:pb-6">
+          {showPlayerSection ? (
+            <section className="min-w-0 w-full">
+              <div className="mb-3">
+                <h3 className="text-[13px] font-semibold text-app-text">
+                  Player market issues
+                </h3>
+                <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
+                  {filteredPlayerIssueRows.length === 0
+                    ? 'No player market issues match the current filters.'
+                    : `${filteredPlayerIssueRows.length} issue row${filteredPlayerIssueRows.length === 1 ? '' : 's'} — same controls as Player Props`}
+                </p>
+              </div>
+              {canEditPlayers ? (
+                <PlayerListTable
+                  rows={filteredPlayerIssueRows}
+                  proposals={proposals}
+                  strengthMode={strengthMode}
+                  maxStrengthInMatch={maxStrengthInMatch}
+                  showFixtureColumns={showFixtureColumns}
+                  getCellHandlers={getCellHandlers}
+                  getMarketSuspensionProps={getMarketSuspensionProps}
+                />
+              ) : (
+                <div className="rounded-xl border border-dashed border-app-input-border px-4 py-8 text-center text-sm text-app-text-muted">
+                  Player editing is unavailable in this view.
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {showMainSection ? (
+            canEditMain ? (
+              <MainMarketIssuesPanel
+                bundles={mainMarketBundles}
+                tier={tier}
+                kindFilter={mainKindFilter}
+                embedded
+                title="Main market issues"
+                onApplySectionStrength={onApplyMainMarketSectionStrengthProp!}
+              />
+            ) : (
+              <section className="min-w-0 w-full">
+                <div className="mb-3">
+                  <h3 className="text-[13px] font-semibold text-app-text">
+                    Main market issues
+                  </h3>
+                </div>
+                <div className="rounded-xl border border-dashed border-app-input-border px-4 py-8 text-center text-sm text-app-text-muted">
+                  Main market editing is unavailable in this view.
+                </div>
+              </section>
+            )
+          ) : null}
         </div>
       )}
     </div>

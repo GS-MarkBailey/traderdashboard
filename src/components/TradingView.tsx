@@ -42,7 +42,11 @@ import {
   buildTradingFixtureBundles,
   getTradingCompetitions,
 } from '../lib/tradingAggregate'
-import { buildTradingAlertsSnapshot } from '../lib/alerts'
+import {
+  buildMainMarketAlertBundles,
+  buildTradingAlertsSnapshot,
+  buildTradingPlayerAlertRows,
+} from '../lib/alerts'
 import { AlertsPanel } from './AlertsPanel'
 import { MainMarketsPanel } from './MainMarketsPanel'
 import { PlayerListTable } from './PlayerListTable'
@@ -151,6 +155,22 @@ export function TradingView({ tier }: TradingViewProps) {
         tier,
       ),
     [visibleBundles, proposals, strengthMode, maxStrengthInMatch, tier],
+  )
+
+  const tradingPlayerAlertRows = useMemo(
+    () =>
+      buildTradingPlayerAlertRows(
+        visibleBundles,
+        proposals,
+        strengthMode,
+        maxStrengthInMatch,
+      ),
+    [visibleBundles, proposals, strengthMode, maxStrengthInMatch],
+  )
+
+  const tradingMainMarketAlertBundles = useMemo(
+    () => buildMainMarketAlertBundles(visibleBundles),
+    [visibleBundles],
   )
 
   const filteredCellRows = useMemo(() => {
@@ -454,6 +474,93 @@ export function TradingView({ tier }: TradingViewProps) {
       handlePlayerMarketSuspendedChange(playerId, marketKey, suspended),
   })
 
+  const alertOrderedCellKeys = useMemo(
+    () => tradingPlayerAlertRows.map((row) => row.cellKey),
+    [tradingPlayerAlertRows],
+  )
+
+  const navigateAlertToNextCell = useCallback(
+    (currentKey: string) => {
+      const nextKey = findNextCellKey(alertOrderedCellKeys, currentKey)
+      if (nextKey) {
+        requestAnimationFrame(() => focusStrengthInput(nextKey))
+      }
+    },
+    [alertOrderedCellKeys],
+  )
+
+  const navigateAlertToNextAttention = useCallback(
+    (
+      currentKey: string,
+      pending?: { playerId: string; marketKey: MarketKey; strength: number },
+    ) => {
+      const visiblePlayers = [
+        ...new Map(
+          tradingPlayerAlertRows.map((row) => [row.player.id, row.player]),
+        ).values(),
+      ]
+
+      const attentionKeys = buildAttentionCellKeys(
+        visiblePlayers,
+        new Set(
+          Object.keys(
+            mergePendingProposal(
+              proposals,
+              pending,
+              visiblePlayers,
+              strengthMode,
+              maxStrengthInMatch,
+            ),
+          ),
+        ),
+        strengthMode,
+        maxStrengthInMatch,
+      )
+
+      const visibleAttentionKeys = new Set(
+        [...attentionKeys].filter((key) => alertOrderedCellKeys.includes(key)),
+      )
+
+      const nextKey = findNextAttentionCellKey(
+        alertOrderedCellKeys,
+        visibleAttentionKeys,
+        currentKey,
+      )
+      if (nextKey) {
+        requestAnimationFrame(() => focusStrengthInput(nextKey))
+      }
+    },
+    [
+      tradingPlayerAlertRows,
+      alertOrderedCellKeys,
+      proposals,
+      strengthMode,
+      maxStrengthInMatch,
+    ],
+  )
+
+  const renderAlertCellHandlers = (
+    playerId: string,
+    marketKey: MarketKey,
+    cellKey: string,
+  ) => ({
+    onProposeStrength: (strength: number) =>
+      proposeStrength(playerId, marketKey, strength),
+    onSubmitProposals: (strength: number) => {
+      submitAllProposals({ playerId, marketKey, strength })
+      navigateAlertToNextCell(cellKey)
+    },
+    onNavigateToNextAttention: (pendingStrength?: number) =>
+      navigateAlertToNextAttention(
+        cellKey,
+        pendingStrength === undefined
+          ? undefined
+          : { playerId, marketKey, strength: pendingStrength },
+      ),
+    onSuspendedChange: (suspended: boolean) =>
+      handlePlayerMarketSuspendedChange(playerId, marketKey, suspended),
+  })
+
   const fixtureCount = bundles?.length ?? 0
   const marketCount = filteredCellRows.length
   const pageStart = filteredCellRows.length === 0 ? 0 : page * PAGE_SIZE + 1
@@ -488,8 +595,33 @@ export function TradingView({ tier }: TradingViewProps) {
       {activeTab === 'alerts' ? (
         <AlertsPanel
           tier={tier}
+          players={players}
+          proposals={proposals}
+          strengthMode={strengthMode}
           snapshot={tradingAlertsSnapshot}
-          description="Aggregated main market and player market issues across trading fixtures"
+          playerIssueRows={tradingPlayerAlertRows}
+          mainMarketBundles={tradingMainMarketAlertBundles}
+          showFixtureColumns
+          description="Aggregated player props and main market issues across trading fixtures — edit inline to resolve"
+          getCellHandlers={renderAlertCellHandlers}
+          getMarketSuspensionProps={(_, marketSuspended) => ({
+            mainSectionLocked: false,
+            effectivelySuspended: marketSuspended,
+          })}
+          onApplyMainMarketSectionStrength={(sectionId, slotIndex, strength, fixtureId) => {
+            if (!fixtureId) return
+            handleApplyMainMarketSectionStrength(fixtureId, sectionId, slotIndex, strength)
+          }}
+          proposalSummaries={proposalSummaries}
+          onConfirmAllProposals={() => submitAllProposals()}
+          onRejectAllProposals={() => setProposals({})}
+          onRejectProposal={(key) =>
+            setProposals((current) => {
+              if (!(key in current)) return current
+              const { [key]: _, ...rest } = current
+              return rest
+            })
+          }
         />
       ) : activeTab === 'main-markets' ? (
         <>

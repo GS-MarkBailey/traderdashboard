@@ -373,10 +373,16 @@ export function AppShell() {
               ) : (
                 <AlertsPanel
                   players={players}
+                  setPlayers={setPlayers}
                   proposals={proposals}
+                  setProposals={setProposals}
+                  setMainMarkets={setMainMarkets}
                   strengthMode={strengthMode}
                   mainMarkets={mainMarkets}
                   tier={tier}
+                  onApplyMainMarketSectionStrength={(sectionId, slotIndex, strength) =>
+                    applyMainMarketSectionStrength(sectionId, slotIndex, strength)
+                  }
                 />
               )}
             </div>

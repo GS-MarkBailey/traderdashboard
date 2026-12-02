@@ -4,6 +4,8 @@ import type {
   MainMarketSectionStatus,
   MainMarketSettings,
 } from '../types/trading'
+import type { AlertKind } from '../lib/alerts'
+import type { MainMarketAlertBundle } from '../lib/alerts'
 import type { TradingTier } from '../lib/tradingTier'
 import { isMainSectionVisibleForTier } from '../lib/tradingTier'
 import {
@@ -33,15 +35,29 @@ import {
   tableStrengthInputClass,
 } from '../lib/tableTypography'
 import { BookmakerLogo } from './BookmakerLogo'
+import { TruncatedText } from './TruncatedText'
 
 interface MainMarketIssuesPanelProps {
-  settings: MainMarketSettings
+  settings?: MainMarketSettings
+  bundles?: MainMarketAlertBundle[]
   tier: TradingTier
+  kindFilter?: AlertKind | 'all'
+  embedded?: boolean
+  title?: string
+  description?: string
   onApplySectionStrength: (
     sectionId: MainMarketSectionId,
     slotIndex: number,
     strength: number,
+    fixtureId?: string,
   ) => void
+}
+
+type VisibleMainIssue = MainMarketColumnIssue & {
+  fixtureId?: string
+  fixtureLabel?: string
+  competition?: string
+  strengths: number[]
 }
 
 const ISSUE_BADGE: Record<
@@ -67,6 +83,7 @@ function IssueStrengthSlotInput({
   strength,
   status,
   highlighted,
+  fixtureId,
   onApply,
 }: {
   sectionId: MainMarketSectionId
@@ -76,6 +93,7 @@ function IssueStrengthSlotInput({
   strength: number
   status: MainMarketSectionStatus
   highlighted: boolean
+  fixtureId?: string
   onApply: MainMarketIssuesPanelProps['onApplySectionStrength']
 }) {
   const [draft, setDraft] = useState(formatStrength(strength))
@@ -106,17 +124,17 @@ function IssueStrengthSlotInput({
       const step = event.shiftKey ? 0.001 : 0.0001
       const next = adjustStrength(parseStrengthInput(input.value), direction * step)
       setDraft(formatStrength(next))
-      onApplyRef.current(sectionId, slotIndex, next)
+      onApplyRef.current(sectionId, slotIndex, next, fixtureId)
     }
 
     input.addEventListener('wheel', onWheel, { passive: false })
     return () => input.removeEventListener('wheel', onWheel)
-  }, [sectionId, slotIndex, isEditable])
+  }, [sectionId, slotIndex, fixtureId, isEditable])
 
   const commit = () => {
     const next = parseStrengthInput(draft)
     setDraft(formatStrength(next))
-    onApply(sectionId, slotIndex, next)
+    onApply(sectionId, slotIndex, next, fixtureId)
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -128,7 +146,7 @@ function IssueStrengthSlotInput({
       const step = event.shiftKey ? 0.001 : 0.0001
       const next = adjustStrength(parseStrengthInput(draft), direction * step)
       setDraft(formatStrength(next))
-      onApply(sectionId, slotIndex, next)
+      onApply(sectionId, slotIndex, next, fixtureId)
       return
     }
 
@@ -170,7 +188,12 @@ function IssueStrengthSlotInput({
           if (!isEditable) return
           setDraft(event.target.value)
           if (event.target.value.trim() !== '') {
-            onApply(sectionId, slotIndex, parseStrengthInput(event.target.value))
+            onApply(
+              sectionId,
+              slotIndex,
+              parseStrengthInput(event.target.value),
+              fixtureId,
+            )
           }
         }}
         onFocus={() => {
@@ -195,10 +218,12 @@ function IssueStrengthSlotInput({
 function IssueSectionStrengthInputs({
   issue,
   strengths,
+  fixtureId,
   onApply,
 }: {
   issue: MainMarketColumnIssue
   strengths: number[]
+  fixtureId?: string
   onApply: MainMarketIssuesPanelProps['onApplySectionStrength']
 }) {
   const marketSlots = getMarketStrengthSlots(issue.marketKey, issue.sectionId)
@@ -219,6 +244,7 @@ function IssueSectionStrengthInputs({
           strength={strengths[slot.slotIndex] ?? 0}
           status={issue.sectionStatus}
           highlighted={slot.slotIndex === issue.strengthSlotIndex}
+          fixtureId={fixtureId}
           onApply={onApply}
         />
       ))}
@@ -241,115 +267,194 @@ function priceCellClass(
   return ''
 }
 
+function matchesKindFilter(
+  status: MainMarketColumnStatus,
+  kindFilter: AlertKind | 'all',
+): boolean {
+  if (kindFilter === 'all') return true
+  if (kindFilter === 'line' || kindFilter === 'multiple') return false
+  return status === kindFilter
+}
+
 export function MainMarketIssuesPanel({
   settings,
+  bundles,
   tier,
+  kindFilter = 'all',
+  embedded = false,
+  title = 'Main market issues',
+  description,
   onApplySectionStrength,
 }: MainMarketIssuesPanelProps) {
-  const snapshot = useMemo(
-    () => buildMainMarketHealthSnapshot(settings),
-    [settings],
+  const resolvedBundles = useMemo((): MainMarketAlertBundle[] => {
+    if (bundles && bundles.length > 0) return bundles
+    if (!settings) return []
+    return [
+      {
+        fixtureId: '',
+        fixtureLabel: '',
+        competition: '',
+        settings,
+      },
+    ]
+  }, [bundles, settings])
+
+  const showFixture = resolvedBundles.some((bundle) => Boolean(bundle.fixtureLabel))
+
+  const visibleIssues = useMemo(() => {
+    const issues: VisibleMainIssue[] = []
+
+    for (const bundle of resolvedBundles) {
+      const snapshot = buildMainMarketHealthSnapshot(bundle.settings)
+      for (const issue of snapshot.issues) {
+        if (!isMainSectionVisibleForTier(tier, issue.sectionId)) continue
+        if (!matchesKindFilter(issue.status, kindFilter)) continue
+
+        issues.push({
+          ...issue,
+          fixtureId: bundle.fixtureId || undefined,
+          fixtureLabel: bundle.fixtureLabel || undefined,
+          competition: bundle.competition || undefined,
+          strengths: bundle.settings.sectionStrengths[issue.sectionId] ?? [],
+        })
+      }
+    }
+
+    return issues
+  }, [resolvedBundles, tier, kindFilter])
+
+  const summary =
+    description ??
+    (visibleIssues.length === 0
+      ? 'No open issues.'
+      : `${visibleIssues.length} active issue${visibleIssues.length === 1 ? '' : 's'} — edit strengths inline to resolve`)
+
+  const table = (
+    <div className="w-full max-w-full overflow-x-auto rounded-xl border border-app-border bg-app-surface">
+      <table
+        className={`w-full min-w-[52rem] border-collapse text-left ${TABLE_BODY_CLASS}`}
+      >
+        <thead>
+          <tr className="bg-app-muted">
+            {showFixture ? (
+              <th className={TABLE_HEAD_CELL_CLASS}>Fixture</th>
+            ) : null}
+            <th className={TABLE_HEAD_CELL_CLASS}>Section</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Outcome</th>
+            <th className={`${TABLE_HEAD_CELL_CLASS} min-w-[10rem]`}>Strength</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Our price</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Bookmaker</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visibleIssues.length === 0 ? (
+            <tr>
+              <td
+                colSpan={showFixture ? 8 : 7}
+                className="border border-app-border px-4 py-12 text-center text-sm text-app-text-muted"
+              >
+                All main market columns are healthy.
+              </td>
+            </tr>
+          ) : (
+            visibleIssues.map((issue) => {
+              const validation = validateMainMarketPriceColumn(issue.bm0, issue.primary)
+              const badge =
+                ISSUE_BADGE[
+                  issue.status as Exclude<MainMarketColumnStatus, 'healthy' | 'closed'>
+                ]
+
+              return (
+                <tr
+                  key={`${issue.fixtureId ?? ''}:${issue.marketKey}-${issue.columnIndex}`}
+                  className="border-t border-app-border hover:bg-app-muted"
+                >
+                  {showFixture ? (
+                    <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
+                      <div className="min-w-0">
+                        <TruncatedText className="block font-medium text-app-text">
+                          {issue.fixtureLabel ?? '—'}
+                        </TruncatedText>
+                        {issue.competition ? (
+                          <TruncatedText className="mt-0.5 block text-app-text-muted">
+                            {issue.competition}
+                          </TruncatedText>
+                        ) : null}
+                      </div>
+                    </td>
+                  ) : null}
+                  <td className={`${TABLE_CELL_CLASS} font-medium text-app-text`}>
+                    {issue.sectionLabel}
+                  </td>
+                  <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
+                    {issue.marketLabel}
+                  </td>
+                  <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
+                    {issue.columnLabel}
+                  </td>
+                  <td className={`${TABLE_CELL_CLASS} min-w-[10rem]`}>
+                    <IssueSectionStrengthInputs
+                      issue={issue}
+                      strengths={issue.strengths}
+                      fixtureId={issue.fixtureId}
+                      onApply={onApplySectionStrength}
+                    />
+                  </td>
+                  <td className={TABLE_CELL_CLASS}>
+                    <span
+                      className={`inline-block px-1 py-0.5 tabular-nums ${TABLE_PRICE_PRIMARY_CLASS} ${priceCellClass('bm0', validation)}`}
+                    >
+                      {formatPrice(issue.bm0)}
+                    </span>
+                  </td>
+                  <td className={TABLE_CELL_CLASS}>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
+                      <span
+                        className={`tabular-nums ${TABLE_PRICE_SECONDARY_CLASS} ${priceCellClass('primary', validation)} px-1 py-0.5`}
+                      >
+                        {formatPrice(issue.primary)}
+                      </span>
+                    </div>
+                  </td>
+                  <td className={TABLE_CELL_CLASS}>
+                    <span
+                      className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </td>
+                </tr>
+              )
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
   )
 
-  const visibleIssues = useMemo(
-    () =>
-      snapshot.issues.filter((issue) =>
-        isMainSectionVisibleForTier(tier, issue.sectionId),
-      ),
-    [snapshot.issues, tier],
-  )
+  if (embedded) {
+    return (
+      <section className="min-w-0 w-full">
+        <div className="mb-3">
+          <h3 className="text-[13px] font-semibold text-app-text">{title}</h3>
+          <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>{summary}</p>
+        </div>
+        {table}
+      </section>
+    )
+  }
 
   return (
     <div className="min-w-0 w-full bg-app-surface">
       <div className="border-b border-app-border px-4 py-3 sm:px-6">
-        <h2 className="text-[13px] font-semibold text-app-text">Main market issues</h2>
-        <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
-          {visibleIssues.length === 0
-            ? 'No open issues for this fixture.'
-            : `${visibleIssues.length} active issue${visibleIssues.length === 1 ? '' : 's'} requiring attention`}
-        </p>
+        <h2 className="text-[13px] font-semibold text-app-text">{title}</h2>
+        <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>{summary}</p>
       </div>
 
-      {visibleIssues.length === 0 ? (
-        <div className="px-4 py-12 text-center text-sm text-app-text-muted sm:px-6">
-          All main market columns are healthy.
-        </div>
-      ) : (
-        <div className="p-4 sm:px-6 sm:pb-6">
-          <div className="w-full max-w-full overflow-x-auto rounded-xl border border-app-border bg-app-surface">
-            <table className={`w-full min-w-[52rem] border-collapse text-left ${TABLE_BODY_CLASS}`}>
-              <thead>
-                <tr className="bg-app-muted">
-                  <th className={TABLE_HEAD_CELL_CLASS}>Section</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Outcome</th>
-                  <th className={`${TABLE_HEAD_CELL_CLASS} min-w-[10rem]`}>Strength</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Our price</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Bookmaker</th>
-                  <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleIssues.map((issue) => {
-                  const validation = validateMainMarketPriceColumn(issue.bm0, issue.primary)
-                  const badge =
-                    ISSUE_BADGE[
-                      issue.status as Exclude<MainMarketColumnStatus, 'healthy' | 'closed'>
-                    ]
-
-                  return (
-                    <tr
-                      key={`${issue.marketKey}-${issue.columnIndex}`}
-                      className="border-t border-app-border hover:bg-app-muted"
-                    >
-                      <td className={`${TABLE_CELL_CLASS} font-medium text-app-text`}>
-                        {issue.sectionLabel}
-                      </td>
-                      <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-                        {issue.marketLabel}
-                      </td>
-                      <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-                        {issue.columnLabel}
-                      </td>
-                      <td className={`${TABLE_CELL_CLASS} min-w-[10rem]`}>
-                        <IssueSectionStrengthInputs
-                          issue={issue}
-                          strengths={settings.sectionStrengths[issue.sectionId] ?? []}
-                          onApply={onApplySectionStrength}
-                        />
-                      </td>
-                      <td className={TABLE_CELL_CLASS}>
-                        <span
-                          className={`inline-block px-1 py-0.5 tabular-nums ${TABLE_PRICE_PRIMARY_CLASS} ${priceCellClass('bm0', validation)}`}
-                        >
-                          {formatPrice(issue.bm0)}
-                        </span>
-                      </td>
-                      <td className={TABLE_CELL_CLASS}>
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
-                          <span
-                            className={`tabular-nums ${TABLE_PRICE_SECONDARY_CLASS} ${priceCellClass('primary', validation)} px-1 py-0.5`}
-                          >
-                            {formatPrice(issue.primary)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className={TABLE_CELL_CLASS}>
-                        <span
-                          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <div className="p-4 sm:px-6 sm:pb-6">{table}</div>
     </div>
   )
 }
