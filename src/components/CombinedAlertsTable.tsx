@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import type {
   MainMarketSectionId,
   MainMarketSectionStatus,
@@ -149,9 +156,26 @@ const SORT_OPTIONS: Array<{ key: CombinedSortKey; label: string }> = [
 
 function FieldLabel({ children }: { children: string }) {
   return (
-    <p className="text-[9px] font-semibold uppercase tracking-wide text-app-text-muted">
+    <p className="text-[8px] font-semibold uppercase tracking-wide text-app-text-muted">
       {children}
     </p>
+  )
+}
+
+function CompactField({
+  label,
+  children,
+  className = '',
+}: {
+  label: string
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <FieldLabel>{label}</FieldLabel>
+      <div className="mt-0.5">{children}</div>
+    </div>
   )
 }
 
@@ -225,7 +249,7 @@ function MultiParameterStrengthEditor({
 
   return (
     <div
-      className="grid w-full min-w-[9rem] gap-1"
+      className="grid w-full min-w-[9rem] gap-0.5"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
       {slots.map((slot) => (
@@ -332,13 +356,13 @@ function MainStrengthSlotInput({
 
   return (
     <div
-      className={`flex w-full min-w-0 flex-col items-center rounded-md border px-1 py-1 ${
+      className={`flex w-full min-w-0 flex-col items-center rounded border px-0.5 py-0.5 ${
         highlighted
           ? 'border-app-issue-red-border bg-app-strength-highlight ring-1 ring-inset ring-app-issue-red-ring'
           : 'border-app-border bg-app-muted'
       }`}
     >
-      <span className="text-[9px] leading-none tabular-nums text-app-text-muted">
+      <span className="text-[8px] leading-none tabular-nums text-app-text-muted">
         {formatLine(line)}
       </span>
       <input
@@ -620,115 +644,106 @@ function PlayerCombinedCard({
 
   return (
     <article
-      className={`flex min-w-0 flex-col gap-3 rounded-xl border border-app-border p-3 ${editor.rowBg}`}
+      className={`grid min-w-0 grid-cols-[auto_minmax(7rem,1.2fr)_minmax(6rem,1fr)_minmax(5rem,0.9fr)_auto_minmax(5rem,0.8fr)_auto_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-app-border px-2.5 py-1.5 ${editor.rowBg}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+      <CompactField label="Source">
+        <span className="inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
           Player
         </span>
+      </CompactField>
+
+      {showFixture ? (
+        <CompactField label="Fixture">
+          <FixtureCell
+            fixtureId={row.fixtureId}
+            fixtureLabel={row.fixtureLabel}
+            competition={row.competition}
+          />
+        </CompactField>
+      ) : (
+        <div />
+      )}
+
+      <CompactField label="Item">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className={tableTeamBadgeClass(row.player.team)}>
+            {row.player.teamBadge}
+          </span>
+          <TruncatedText className={TABLE_PLAYER_NAME_CLASS}>
+            {row.player.name}
+          </TruncatedText>
+        </div>
+      </CompactField>
+
+      <CompactField label="Market">
+        <TruncatedText className={`block ${TABLE_LABEL_CLASS}`}>
+          {row.marketLabel}
+        </TruncatedText>
+      </CompactField>
+
+      <CompactField label="Active">
+        <label
+          className={`inline-flex items-center ${mainSectionLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+        >
+          <input
+            type="checkbox"
+            checked={!market.suspended}
+            disabled={mainSectionLocked}
+            onChange={(e) => handlers.onSuspendedChange(!e.target.checked)}
+            className="h-3 w-3 rounded-[2px] border-[#cbd5e1] text-[#2563eb] focus:ring-[#2563eb] focus:ring-offset-0 disabled:cursor-not-allowed"
+            aria-label="Market active"
+          />
+        </label>
+      </CompactField>
+
+      <CompactField label="Strength">
+        <input
+          ref={editor.strengthInputRef}
+          type="text"
+          inputMode="decimal"
+          data-strength-input
+          data-cell-key={row.cellKey}
+          value={editor.strengthDraft}
+          onChange={(e) => editor.handleStrengthChange(e.target.value)}
+          onFocus={editor.handleStrengthFocus}
+          onBlur={editor.handleStrengthBlur}
+          onKeyDown={editor.handleStrengthKeyDown}
+          onKeyUp={editor.handleStrengthKeyUp}
+          className={tableStrengthInputClass(editor.hasStrengthValue)}
+          aria-label="Strength"
+        />
+      </CompactField>
+
+      <CompactField label="Our Price">
+        {editor.showAsProposed && editor.committedPrice !== editor.ourPrice ? (
+          <span className="flex min-w-0 items-baseline gap-1">
+            <TruncatedText className={TABLE_PRICE_STRIKE_CLASS}>
+              {formatPrice(editor.committedPrice)}
+            </TruncatedText>
+            <TruncatedText className={TABLE_PRICE_PRIMARY_CLASS}>
+              {formatPrice(editor.ourPrice)}
+            </TruncatedText>
+          </span>
+        ) : (
+          <span className={TABLE_PRICE_PRIMARY_CLASS}>
+            {formatPrice(editor.ourPrice)}
+          </span>
+        )}
+      </CompactField>
+
+      <CompactField label="Primary">
+        <span className={TABLE_PRICE_SECONDARY_CLASS}>
+          {formatPrice(market.primaryPrice)}
+        </span>
+      </CompactField>
+
+      <CompactField label="Issue">
         <span
-          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
         >
           {kindBadge.label}
         </span>
-      </div>
-
-      {showFixture ? (
-        <div>
-          <FieldLabel>Fixture</FieldLabel>
-          <div className="mt-1">
-            <FixtureCell
-              fixtureId={row.fixtureId}
-              fixtureLabel={row.fixtureLabel}
-              competition={row.competition}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="min-w-0">
-          <FieldLabel>Item</FieldLabel>
-          <div className="mt-1 flex min-w-0 items-center gap-1.5">
-            <span className={tableTeamBadgeClass(row.player.team)}>
-              {row.player.teamBadge}
-            </span>
-            <TruncatedText className={TABLE_PLAYER_NAME_CLASS}>
-              {row.player.name}
-            </TruncatedText>
-          </div>
-        </div>
-        <div className="min-w-0">
-          <FieldLabel>Market</FieldLabel>
-          <TruncatedText className={`mt-1 block ${TABLE_LABEL_CLASS}`}>
-            {row.marketLabel}
-          </TruncatedText>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3">
-        <div>
-          <FieldLabel>Active</FieldLabel>
-          <label
-            className={`mt-1 inline-flex items-center ${mainSectionLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
-          >
-            <input
-              type="checkbox"
-              checked={!market.suspended}
-              disabled={mainSectionLocked}
-              onChange={(e) => handlers.onSuspendedChange(!e.target.checked)}
-              className="h-3 w-3 rounded-[2px] border-[#cbd5e1] text-[#2563eb] focus:ring-[#2563eb] focus:ring-offset-0 disabled:cursor-not-allowed"
-              aria-label="Market active"
-            />
-          </label>
-        </div>
-        <div className="min-w-0">
-          <FieldLabel>Strength</FieldLabel>
-          <input
-            ref={editor.strengthInputRef}
-            type="text"
-            inputMode="decimal"
-            data-strength-input
-            data-cell-key={row.cellKey}
-            value={editor.strengthDraft}
-            onChange={(e) => editor.handleStrengthChange(e.target.value)}
-            onFocus={editor.handleStrengthFocus}
-            onBlur={editor.handleStrengthBlur}
-            onKeyDown={editor.handleStrengthKeyDown}
-            onKeyUp={editor.handleStrengthKeyUp}
-            className={`mt-1 ${tableStrengthInputClass(editor.hasStrengthValue)}`}
-            aria-label="Strength"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <FieldLabel>Our Price</FieldLabel>
-          <div className="mt-1">
-            {editor.showAsProposed && editor.committedPrice !== editor.ourPrice ? (
-              <span className="flex min-w-0 items-baseline gap-1">
-                <TruncatedText className={TABLE_PRICE_STRIKE_CLASS}>
-                  {formatPrice(editor.committedPrice)}
-                </TruncatedText>
-                <TruncatedText className={TABLE_PRICE_PRIMARY_CLASS}>
-                  {formatPrice(editor.ourPrice)}
-                </TruncatedText>
-              </span>
-            ) : (
-              <span className={TABLE_PRICE_PRIMARY_CLASS}>
-                {formatPrice(editor.ourPrice)}
-              </span>
-            )}
-          </div>
-        </div>
-        <div>
-          <FieldLabel>Primary</FieldLabel>
-          <span className={`mt-1 inline-block ${TABLE_PRICE_SECONDARY_CLASS}`}>
-            {formatPrice(market.primaryPrice)}
-          </span>
-        </div>
-      </div>
+      </CompactField>
     </article>
   )
 }
@@ -745,84 +760,77 @@ function MainCombinedCard({
   const kindBadge = KIND_BADGE[issue.kind]
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-app-border bg-app-surface p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-app-subtle text-app-text-secondary">
+    <article className="grid min-w-0 grid-cols-[auto_minmax(7rem,1.2fr)_minmax(6rem,1fr)_minmax(5rem,0.9fr)_auto_minmax(10rem,1.4fr)_auto_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-app-border bg-app-surface px-2.5 py-1.5">
+      <CompactField label="Source">
+        <span className="inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium bg-app-subtle text-app-text-secondary">
           Main
         </span>
+      </CompactField>
+
+      {showFixture ? (
+        <CompactField label="Fixture">
+          <FixtureCell
+            fixtureId={issue.fixtureId}
+            fixtureLabel={issue.fixtureLabel}
+            competition={issue.competition}
+          />
+        </CompactField>
+      ) : (
+        <div />
+      )}
+
+      <CompactField label="Item">
+        <TruncatedText className={`block ${TABLE_PLAYER_NAME_CLASS}`}>
+          {issue.marketLabel}
+        </TruncatedText>
+        <TruncatedText className="block text-app-text-muted">
+          {issue.columnLabel}
+        </TruncatedText>
+      </CompactField>
+
+      <CompactField label="Market">
+        <TruncatedText className={`block ${TABLE_LABEL_CLASS}`}>
+          {issue.sectionLabel}
+        </TruncatedText>
+      </CompactField>
+
+      <div />
+
+      <CompactField label="Strength" className="min-w-[10rem]">
+        {onApply ? (
+          <MultiParameterStrengthEditor
+            sectionId={issue.sectionId}
+            strengths={issue.strengths}
+            status={issue.sectionStatus}
+            highlightedSlotIndex={issue.strengthSlotIndex}
+            fixtureId={issue.fixtureId}
+            onApply={onApply}
+          />
+        ) : (
+          <span className="text-app-text-muted">—</span>
+        )}
+      </CompactField>
+
+      <CompactField label="Our Price">
+        <span className={TABLE_PRICE_PRIMARY_CLASS}>{formatPrice(issue.bm0)}</span>
+      </CompactField>
+
+      <CompactField label="Primary">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
+          <span className={TABLE_PRICE_SECONDARY_CLASS}>
+            {formatPrice(issue.primary)}
+          </span>
+        </div>
+      </CompactField>
+
+      <CompactField label="Issue">
         <span
-          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
         >
           {kindBadge.label}
         </span>
-      </div>
-
-      {showFixture ? (
-        <div>
-          <FieldLabel>Fixture</FieldLabel>
-          <div className="mt-1">
-            <FixtureCell
-              fixtureId={issue.fixtureId}
-              fixtureLabel={issue.fixtureLabel}
-              competition={issue.competition}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="min-w-0">
-          <FieldLabel>Item</FieldLabel>
-          <TruncatedText className={`mt-1 block ${TABLE_PLAYER_NAME_CLASS}`}>
-            {issue.marketLabel}
-          </TruncatedText>
-          <TruncatedText className="mt-0.5 block text-app-text-muted">
-            {issue.columnLabel}
-          </TruncatedText>
-        </div>
-        <div className="min-w-0">
-          <FieldLabel>Market</FieldLabel>
-          <TruncatedText className={`mt-1 block ${TABLE_LABEL_CLASS}`}>
-            {issue.sectionLabel}
-          </TruncatedText>
-        </div>
-      </div>
-
-      <div>
-        <FieldLabel>Strength</FieldLabel>
-        <div className="mt-1">
-          {onApply ? (
-            <MultiParameterStrengthEditor
-              sectionId={issue.sectionId}
-              strengths={issue.strengths}
-              status={issue.sectionStatus}
-              highlightedSlotIndex={issue.strengthSlotIndex}
-              fixtureId={issue.fixtureId}
-              onApply={onApply}
-            />
-          ) : (
-            <span className="text-app-text-muted">—</span>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <FieldLabel>Our Price</FieldLabel>
-          <span className={`mt-1 inline-block ${TABLE_PRICE_PRIMARY_CLASS}`}>
-            {formatPrice(issue.bm0)}
-          </span>
-        </div>
-        <div>
-          <FieldLabel>Primary</FieldLabel>
-          <div className="mt-1 flex min-w-0 items-center gap-1.5">
-            <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
-            <span className={TABLE_PRICE_SECONDARY_CLASS}>
-              {formatPrice(issue.primary)}
-            </span>
-          </div>
-        </div>
-      </div>
+      </CompactField>
     </article>
   )
 }
@@ -1067,7 +1075,7 @@ export function CombinedAlertsTable({
             No issues match the current filters.
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
             {combinedRows.map((entry) => renderEntry(entry))}
           </div>
         )}
