@@ -580,7 +580,7 @@ export function CombinedAlertsTable({
       const kind = inferPlayerKind(row, strengthMode, maxStrengthInMatch)
       rows.push({
         type: 'player',
-        sortKey: `0:${row.competition ?? ''}:${row.fixtureId ?? ''}:${row.player.name}:${row.marketLabel}`,
+        sortKey: `${row.competition ?? ''}:${row.fixtureId ?? ''}:${row.player.name}:${row.marketLabel}`,
         row,
         kind,
       })
@@ -589,7 +589,7 @@ export function CombinedAlertsTable({
     for (const issue of mainIssues) {
       rows.push({
         type: 'main',
-        sortKey: `1:${issue.competition ?? ''}:${issue.fixtureLabel ?? ''}:${issue.sectionLabel}:${issue.marketLabel}`,
+        sortKey: `${issue.competition ?? ''}:${issue.fixtureId ?? issue.fixtureLabel ?? ''}:${issue.marketLabel}:${issue.columnLabel}`,
         issue,
       })
     }
@@ -610,7 +610,7 @@ export function CombinedAlertsTable({
           case 'source':
             return 'Player'
           case 'fixture':
-            return `${entry.row.competition ?? ''} ${entry.row.fixtureId ?? ''}`.trim()
+            return `${entry.row.competition ?? ''}\0${entry.row.fixtureId ?? ''}`.trim()
           case 'item':
             return entry.row.player.name
           case 'market':
@@ -628,7 +628,8 @@ export function CombinedAlertsTable({
         case 'source':
           return 'Main'
         case 'fixture':
-          return `${entry.issue.competition ?? ''} ${entry.issue.fixtureLabel ?? ''}`.trim()
+          // Same fixture identity as player rows so sorting merges both sources.
+          return `${entry.issue.competition ?? ''}\0${entry.issue.fixtureId ?? ''}`.trim()
         case 'item':
           return `${entry.issue.marketLabel} ${entry.issue.columnLabel}`
         case 'market':
@@ -649,6 +650,24 @@ export function CombinedAlertsTable({
         sortDirection,
       )
       if (primary !== 0) return primary
+
+      // Keep sources interleaved on ties (except when sorting by Source itself).
+      if (sortKey !== 'source') {
+        const byItem = compareSortValues(
+          valueFor(left, 'item'),
+          valueFor(right, 'item'),
+          'asc',
+        )
+        if (byItem !== 0) return byItem
+
+        const byMarket = compareSortValues(
+          valueFor(left, 'market'),
+          valueFor(right, 'market'),
+          'asc',
+        )
+        if (byMarket !== 0) return byMarket
+      }
+
       return left.sortKey.localeCompare(right.sortKey)
     })
   }, [

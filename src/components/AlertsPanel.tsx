@@ -55,8 +55,6 @@ import {
 } from '../lib/mainMarketPlayerSync'
 import { TABLE_MICRO_META_CLASS } from '../lib/tableTypography'
 import { CombinedAlertsTable } from './CombinedAlertsTable'
-import { MainMarketIssuesPanel } from './MainMarketIssuesPanel'
-import { PlayerListTable } from './PlayerListTable'
 import { ProposalsPopover } from './ProposalsPopover'
 
 interface CellHandlers {
@@ -742,21 +740,21 @@ export function AlertsPanel({
         </div>
       ) : (
         <div className="flex flex-col gap-6 p-4 sm:px-6 sm:pb-6">
-          {(canEditPlayers || canEditMain) &&
-          (combinedPlayerRows.length > 0 || filteredMainAlertIssues.length > 0 || sourceFilter === 'all') ? (
+          {canEditPlayers || canEditMain ? (
             <section className="min-w-0 w-full">
               <div className="mb-3">
                 <h3 className="text-[13px] font-semibold text-app-text">
                   All issues
                 </h3>
                 <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
-                  Combined main and player market issues. Main market strength
-                  shows every section parameter (multiple lines/slots).
+                  Player and main market issues in one merged table. Sort any
+                  column to interleave both sources; main strengths show every
+                  section parameter.
                 </p>
               </div>
               <CombinedAlertsTable
-                playerRows={combinedPlayerRows}
-                mainIssues={filteredMainAlertIssues}
+                playerRows={showPlayerSection ? combinedPlayerRows : []}
+                mainIssues={showMainSection ? filteredMainAlertIssues : []}
                 proposals={proposals}
                 strengthMode={strengthMode}
                 maxStrengthInMatch={maxStrengthInMatch}
@@ -766,61 +764,11 @@ export function AlertsPanel({
                 onApplyMainStrength={onApplyMainMarketSectionStrengthProp}
               />
             </section>
-          ) : null}
-
-          {showPlayerSection ? (
-            <section className="min-w-0 w-full">
-              <div className="mb-3">
-                <h3 className="text-[13px] font-semibold text-app-text">
-                  Player market issues
-                </h3>
-                <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
-                  {filteredPlayerIssueRows.length === 0
-                    ? 'No player market issues match the current filters.'
-                    : `${filteredPlayerIssueRows.length} issue row${filteredPlayerIssueRows.length === 1 ? '' : 's'} — same controls as Player Props`}
-                </p>
-              </div>
-              {canEditPlayers ? (
-                <PlayerListTable
-                  rows={filteredPlayerIssueRows}
-                  proposals={proposals}
-                  strengthMode={strengthMode}
-                  maxStrengthInMatch={maxStrengthInMatch}
-                  showFixtureColumns={showFixtureColumns}
-                  getCellHandlers={getCellHandlers}
-                  getMarketSuspensionProps={getMarketSuspensionProps}
-                />
-              ) : (
-                <div className="rounded-xl border border-dashed border-app-input-border px-4 py-8 text-center text-sm text-app-text-muted">
-                  Player editing is unavailable in this view.
-                </div>
-              )}
-            </section>
-          ) : null}
-
-          {showMainSection ? (
-            canEditMain ? (
-              <MainMarketIssuesPanel
-                bundles={mainMarketBundles}
-                tier={tier}
-                kindFilter={mainKindFilter}
-                embedded
-                title="Main market issues"
-                onApplySectionStrength={onApplyMainMarketSectionStrengthProp!}
-              />
-            ) : (
-              <section className="min-w-0 w-full">
-                <div className="mb-3">
-                  <h3 className="text-[13px] font-semibold text-app-text">
-                    Main market issues
-                  </h3>
-                </div>
-                <div className="rounded-xl border border-dashed border-app-input-border px-4 py-8 text-center text-sm text-app-text-muted">
-                  Main market editing is unavailable in this view.
-                </div>
-              </section>
-            )
-          ) : null}
+          ) : (
+            <div className="rounded-xl border border-dashed border-app-input-border px-4 py-8 text-center text-sm text-app-text-muted">
+              Alert editing is unavailable in this view.
+            </div>
+          )}
         </div>
       )}
     </div>
