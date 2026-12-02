@@ -309,6 +309,77 @@ export function buildMainMarketAlertBundles(
   }))
 }
 
+export interface MainMarketAlertIssue {
+  id: string
+  fixtureId?: string
+  fixtureLabel?: string
+  competition?: string
+  sectionId: MainMarketColumnIssue['sectionId']
+  sectionLabel: string
+  sectionStatus: MainMarketColumnIssue['sectionStatus']
+  marketKey: MainMarketColumnIssue['marketKey']
+  marketLabel: string
+  columnLabel: string
+  columnIndex: number
+  strengthSlotIndex: number
+  strengths: number[]
+  kind: AlertKind
+  detail: string
+  bm0: number | null
+  primary: number | null
+  bookmaker: MainMarketColumnIssue['bookmaker']
+}
+
+function mainIssueMatchesKind(
+  status: MainMarketColumnStatus,
+  kindFilter: AlertKind | 'all',
+): boolean {
+  if (kindFilter === 'all') return true
+  if (kindFilter === 'line' || kindFilter === 'multiple') return false
+  return status === kindFilter
+}
+
+export function buildMainMarketAlertIssues(
+  bundles: MainMarketAlertBundle[],
+  tier: TradingTier,
+  kindFilter: AlertKind | 'all' = 'all',
+): MainMarketAlertIssue[] {
+  const issues: MainMarketAlertIssue[] = []
+
+  for (const bundle of bundles) {
+    const snapshot = buildMainMarketHealthSnapshot(bundle.settings)
+    for (const issue of snapshot.issues) {
+      if (!isMainSectionVisibleForTier(tier, issue.sectionId)) continue
+      const kind = mainKind(issue.status)
+      if (!kind) continue
+      if (!mainIssueMatchesKind(issue.status, kindFilter)) continue
+
+      issues.push({
+        id: `${bundle.fixtureId || 'local'}:main:${issue.marketKey}:${issue.columnIndex}`,
+        fixtureId: bundle.fixtureId || undefined,
+        fixtureLabel: bundle.fixtureLabel || undefined,
+        competition: bundle.competition || undefined,
+        sectionId: issue.sectionId,
+        sectionLabel: issue.sectionLabel,
+        sectionStatus: issue.sectionStatus,
+        marketKey: issue.marketKey,
+        marketLabel: issue.marketLabel,
+        columnLabel: issue.columnLabel,
+        columnIndex: issue.columnIndex,
+        strengthSlotIndex: issue.strengthSlotIndex,
+        strengths: bundle.settings.sectionStrengths[issue.sectionId] ?? [],
+        kind,
+        detail: issue.detail,
+        bm0: issue.bm0,
+        primary: issue.primary,
+        bookmaker: issue.bookmaker,
+      })
+    }
+  }
+
+  return issues
+}
+
 export function withResolvedAlertsRemoved(
   snapshot: AlertsSnapshot,
   resolvedIds: ReadonlySet<string>,

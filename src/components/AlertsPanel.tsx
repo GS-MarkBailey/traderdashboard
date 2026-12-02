@@ -16,6 +16,7 @@ import { MARKET_COLUMNS } from '../types/trading'
 import type { TradingTier } from '../lib/tradingTier'
 import {
   buildAlertsSnapshot,
+  buildMainMarketAlertIssues,
   buildPlayerAlertRows,
   withResolvedAlertsRemoved,
   type AlertKind,
@@ -53,6 +54,7 @@ import {
   syncMainSectionStrengthsFromPlayerMarket,
 } from '../lib/mainMarketPlayerSync'
 import { TABLE_MICRO_META_CLASS } from '../lib/tableTypography'
+import { CombinedAlertsTable } from './CombinedAlertsTable'
 import { MainMarketIssuesPanel } from './MainMarketIssuesPanel'
 import { PlayerListTable } from './PlayerListTable'
 import { ProposalsPopover } from './ProposalsPopover'
@@ -303,6 +305,26 @@ export function AlertsPanel({
 
   const mainKindFilter: AlertKind | 'all' =
     kindFilter === 'line' || kindFilter === 'multiple' ? 'all' : kindFilter
+
+  const filteredMainAlertIssues = useMemo(() => {
+    if (sourceFilter === 'player') return []
+    if (
+      kindFilter === 'line' ||
+      kindFilter === 'multiple'
+    ) {
+      return []
+    }
+    return buildMainMarketAlertIssues(
+      mainMarketBundles,
+      tier,
+      mainKindFilter,
+    )
+  }, [mainMarketBundles, tier, mainKindFilter, sourceFilter, kindFilter])
+
+  const combinedPlayerRows = useMemo(() => {
+    if (sourceFilter === 'main') return []
+    return filteredPlayerIssueRows
+  }, [sourceFilter, filteredPlayerIssueRows])
 
   const orderedCellKeys = useMemo(
     () => filteredPlayerIssueRows.map((row) => row.cellKey),
@@ -723,6 +745,32 @@ export function AlertsPanel({
         </div>
       ) : (
         <div className="flex flex-col gap-6 p-4 sm:px-6 sm:pb-6">
+          {(canEditPlayers || canEditMain) &&
+          (combinedPlayerRows.length > 0 || filteredMainAlertIssues.length > 0 || sourceFilter === 'all') ? (
+            <section className="min-w-0 w-full">
+              <div className="mb-3">
+                <h3 className="text-[13px] font-semibold text-app-text">
+                  All issues
+                </h3>
+                <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
+                  Combined main and player market issues. Main market strength
+                  shows every section parameter (multiple lines/slots).
+                </p>
+              </div>
+              <CombinedAlertsTable
+                playerRows={combinedPlayerRows}
+                mainIssues={filteredMainAlertIssues}
+                proposals={proposals}
+                strengthMode={strengthMode}
+                maxStrengthInMatch={maxStrengthInMatch}
+                showFixtureColumns={showFixtureColumns}
+                getCellHandlers={getCellHandlers}
+                getMarketSuspensionProps={getMarketSuspensionProps}
+                onApplyMainStrength={onApplyMainMarketSectionStrengthProp}
+              />
+            </section>
+          ) : null}
+
           {showPlayerSection ? (
             <section className="min-w-0 w-full">
               <div className="mb-3">

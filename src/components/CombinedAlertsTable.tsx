@@ -1,0 +1,657 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type {
+  MainMarketSectionId,
+  MainMarketSectionStatus,
+  MarketKey,
+  StrengthMode,
+} from '../types/trading'
+import type {
+  AlertKind,
+  MainMarketAlertIssue,
+} from '../lib/alerts'
+import type { FilteredCellRow } from '../lib/cellFilters'
+import {
+  getMainMarketSection,
+} from '../lib/mainMarkets'
+import { getCellHealthStatus } from '../lib/marketHealth'
+import {
+  adjustStrength,
+  calculatePriceFromStrength,
+  formatLine,
+  formatPrice,
+  formatStrength,
+  getEffectiveStrength,
+  parseStrengthInput,
+} from '../lib/pricing'
+import type { ProposalMap } from '../lib/proposals'
+import { proposalKey } from '../lib/proposals'
+import { useMarketCellEditor } from '../hooks/useMarketCellEditor'
+import {
+  TABLE_BODY_CLASS,
+  TABLE_CELL_CLASS,
+  TABLE_HEAD_CELL_CLASS,
+  TABLE_LABEL_CLASS,
+  TABLE_PLAYER_NAME_CLASS,
+  TABLE_PRICE_PRIMARY_CLASS,
+  TABLE_PRICE_SECONDARY_CLASS,
+  TABLE_PRICE_STRIKE_CLASS,
+  tableStrengthInputClass,
+  tableTeamBadgeClass,
+} from '../lib/tableTypography'
+import { BookmakerLogo } from './BookmakerLogo'
+import { TruncatedText } from './TruncatedText'
+
+interface CellHandlers {
+  onProposeStrength: (strength: number) => void
+  onSubmitProposals: (strength: number) => void
+  onNavigateToNextAttention: (pendingStrength?: number) => void
+  onSuspendedChange: (suspended: boolean) => void
+}
+
+interface CombinedAlertsTableProps {
+  playerRows: FilteredCellRow[]
+  mainIssues: MainMarketAlertIssue[]
+  proposals: ProposalMap
+  strengthMode: StrengthMode
+  maxStrengthInMatch: number
+  showFixtureColumns?: boolean
+  getCellHandlers: (
+    playerId: string,
+    marketKey: MarketKey,
+    cellKey: string,
+  ) => CellHandlers
+  getMarketSuspensionProps: (
+    marketKey: MarketKey,
+    marketSuspended: boolean,
+  ) => {
+    mainSectionLocked: boolean
+    effectivelySuspended: boolean
+  }
+  onApplyMainStrength?: (
+    sectionId: MainMarketSectionId,
+    slotIndex: number,
+    strength: number,
+    fixtureId?: string,
+  ) => void
+}
+
+const KIND_BADGE: Record<AlertKind, { label: string; className: string }> = {
+  unpriced: {
+    label: 'Unpriced',
+    className: 'bg-app-issue-red-bg text-app-issue-red-text',
+  },
+  price: {
+    label: 'Price drift',
+    className: 'bg-app-issue-price-bg text-app-issue-price-text',
+  },
+  line: {
+    label: 'Line',
+    className: 'bg-app-issue-price-bg text-app-issue-price-text',
+  },
+  multiple: {
+    label: 'Price + Line',
+    className: 'bg-app-issue-soft text-app-issue-price-text',
+  },
+  suspended: {
+    label: 'Suspended',
+    className: 'bg-app-issue-amber-bg text-app-issue-amber-text',
+  },
+}
+
+type CombinedRow =
+  | {
+      type: 'player'
+      sortKey: string
+      row: FilteredCellRow
+      kind: AlertKind
+    }
+  | {
+      type: 'main'
+      sortKey: string
+      issue: MainMarketAlertIssue
+    }
+
+function strengthGridColumns(slotCount: number): number {
+  if (slotCount <= 3) return slotCount
+  if (slotCount <= 6) return 3
+  return 4
+}
+
+function MultiParameterStrengthEditor({
+  sectionId,
+  strengths,
+  status,
+  highlightedSlotIndex,
+  fixtureId,
+  onApply,
+}: {
+  sectionId: MainMarketSectionId
+  strengths: number[]
+  status: MainMarketSectionStatus
+  highlightedSlotIndex: number
+  fixtureId?: string
+  onApply: NonNullable<CombinedAlertsTableProps['onApplyMainStrength']>
+}) {
+  const section = getMainMarketSection(sectionId)
+  const slots = useMemo(
+    () =>
+      Array.from({ length: section.strengthSlotCount }, (_, slotIndex) => ({
+        slotIndex,
+        line: section.strengthLines[slotIndex] ?? 0.5,
+      })),
+    [section],
+  )
+  const columns = strengthGridColumns(slots.length)
+
+  return (
+    <div
+      className="grid w-full min-w-[9rem] gap-1"
+      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+    >
+      {slots.map((slot) => (
+        <MainStrengthSlotInput
+          key={`${sectionId}-${slot.slotIndex}`}
+          sectionId={sectionId}
+          slotIndex={slot.slotIndex}
+          line={slot.line}
+          strength={strengths[slot.slotIndex] ?? 0}
+          status={status}
+          highlighted={slot.slotIndex === highlightedSlotIndex}
+          fixtureId={fixtureId}
+          onApply={onApply}
+        />
+      ))}
+    </div>
+  )
+}
+
+function MainStrengthSlotInput({
+  sectionId,
+  slotIndex,
+  line,
+  strength,
+  status,
+  highlighted,
+  fixtureId,
+  onApply,
+}: {
+  sectionId: MainMarketSectionId
+  slotIndex: number
+  line: number
+  strength: number
+  status: MainMarketSectionStatus
+  highlighted: boolean
+  fixtureId?: string
+  onApply: NonNullable<CombinedAlertsTableProps['onApplyMainStrength']>
+}) {
+  const [draft, setDraft] = useState(formatStrength(strength))
+  const [focused, setFocused] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const onApplyRef = useRef(onApply)
+  onApplyRef.current = onApply
+  const isEditable = status === 'trading'
+
+  useEffect(() => {
+    if (!focused) setDraft(formatStrength(strength))
+  }, [strength, focused])
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input || !isEditable) return
+
+    const onWheel = (event: WheelEvent) => {
+      if (document.activeElement !== input) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.deltaY === 0) return
+
+      const direction = event.deltaY < 0 ? 1 : -1
+      const step = event.shiftKey ? 0.001 : 0.0001
+      const next = adjustStrength(parseStrengthInput(input.value), direction * step)
+      setDraft(formatStrength(next))
+      onApplyRef.current(sectionId, slotIndex, next, fixtureId)
+    }
+
+    input.addEventListener('wheel', onWheel, { passive: false })
+    return () => input.removeEventListener('wheel', onWheel)
+  }, [sectionId, slotIndex, fixtureId, isEditable])
+
+  const commit = () => {
+    const next = parseStrengthInput(draft)
+    setDraft(formatStrength(next))
+    onApply(sectionId, slotIndex, next, fixtureId)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!isEditable) return
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      const direction = event.key === 'ArrowUp' ? 1 : -1
+      const step = event.shiftKey ? 0.001 : 0.0001
+      const next = adjustStrength(parseStrengthInput(draft), direction * step)
+      setDraft(formatStrength(next))
+      onApply(sectionId, slotIndex, next, fixtureId)
+      return
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      commit()
+      event.currentTarget.blur()
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setDraft(formatStrength(strength))
+      event.currentTarget.blur()
+    }
+  }
+
+  const hasValue = parseStrengthInput(draft) > 0
+
+  return (
+    <div
+      className={`flex w-full min-w-0 flex-col items-center rounded-md border px-1 py-1 ${
+        highlighted
+          ? 'border-app-issue-red-border bg-app-strength-highlight ring-1 ring-inset ring-app-issue-red-ring'
+          : 'border-app-border bg-app-muted'
+      }`}
+    >
+      <span className="text-[9px] leading-none tabular-nums text-app-text-muted">
+        {formatLine(line)}
+      </span>
+      <input
+        ref={inputRef}
+        type="text"
+        inputMode="decimal"
+        value={draft}
+        onChange={(event) => {
+          if (!isEditable) return
+          setDraft(event.target.value)
+          if (event.target.value.trim() !== '') {
+            onApply(
+              sectionId,
+              slotIndex,
+              parseStrengthInput(event.target.value),
+              fixtureId,
+            )
+          }
+        }}
+        onFocus={() => {
+          if (!isEditable) return
+          setFocused(true)
+        }}
+        onBlur={() => {
+          if (!isEditable) return
+          setFocused(false)
+          commit()
+        }}
+        onKeyDown={handleKeyDown}
+        readOnly={status === 'closed'}
+        disabled={status === 'suspended'}
+        className={`mt-0.5 ${tableStrengthInputClass(hasValue)}`}
+        aria-label={`${getMainMarketSection(sectionId).label} line ${formatLine(line)} strength`}
+      />
+    </div>
+  )
+}
+
+function PlayerCombinedRow({
+  row,
+  kind,
+  showFixture,
+  proposedStrength,
+  strengthMode,
+  maxStrengthInMatch,
+  handlers,
+  mainSectionLocked,
+  effectivelySuspended,
+}: {
+  row: FilteredCellRow
+  kind: AlertKind
+  showFixture: boolean
+  proposedStrength: number | null
+  strengthMode: StrengthMode
+  maxStrengthInMatch: number
+  handlers: CellHandlers
+  mainSectionLocked: boolean
+  effectivelySuspended: boolean
+}) {
+  const market = row.player.markets[row.marketKey]
+  const editor = useMarketCellEditor({
+    cellKey: row.cellKey,
+    market,
+    proposedStrength,
+    strengthMode,
+    maxStrengthInMatch,
+    effectivelySuspended,
+    onProposeStrength: handlers.onProposeStrength,
+    onSubmitProposals: handlers.onSubmitProposals,
+    onNavigateToNextAttention: handlers.onNavigateToNextAttention,
+  })
+  const kindBadge = KIND_BADGE[kind]
+
+  return (
+    <tr className={`border-t border-app-border ${editor.rowBg}`}>
+      <td className={TABLE_CELL_CLASS}>
+        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+          Player
+        </span>
+      </td>
+      {showFixture ? (
+        <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
+          <div className="min-w-0">
+            <TruncatedText className="block font-medium text-app-text">
+              {row.fixtureId ?? '—'}
+            </TruncatedText>
+            {row.competition ? (
+              <TruncatedText className="mt-0.5 block text-app-text-muted">
+                {row.competition}
+              </TruncatedText>
+            ) : null}
+          </div>
+        </td>
+      ) : null}
+      <td className={TABLE_CELL_CLASS}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className={tableTeamBadgeClass(row.player.team)}>
+            {row.player.teamBadge}
+          </span>
+          <TruncatedText className={TABLE_PLAYER_NAME_CLASS}>
+            {row.player.name}
+          </TruncatedText>
+        </div>
+      </td>
+      <td className={`${TABLE_CELL_CLASS} ${TABLE_LABEL_CLASS}`}>
+        <TruncatedText className="block">{row.marketLabel}</TruncatedText>
+      </td>
+      <td className={`${TABLE_CELL_CLASS} text-center`}>
+        <label
+          className={`inline-flex items-center justify-center ${mainSectionLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+        >
+          <input
+            type="checkbox"
+            checked={!market.suspended}
+            disabled={mainSectionLocked}
+            onChange={(e) => handlers.onSuspendedChange(!e.target.checked)}
+            className="h-3 w-3 rounded-[2px] border-[#cbd5e1] text-[#2563eb] focus:ring-[#2563eb] focus:ring-offset-0 disabled:cursor-not-allowed"
+            aria-label="Market active"
+          />
+        </label>
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <input
+          ref={editor.strengthInputRef}
+          type="text"
+          inputMode="decimal"
+          data-strength-input
+          data-cell-key={row.cellKey}
+          value={editor.strengthDraft}
+          onChange={(e) => editor.handleStrengthChange(e.target.value)}
+          onFocus={editor.handleStrengthFocus}
+          onBlur={editor.handleStrengthBlur}
+          onKeyDown={editor.handleStrengthKeyDown}
+          onKeyUp={editor.handleStrengthKeyUp}
+          className={tableStrengthInputClass(editor.hasStrengthValue)}
+          aria-label="Strength"
+        />
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        {editor.showAsProposed && editor.committedPrice !== editor.ourPrice ? (
+          <span className="flex min-w-0 items-baseline gap-1">
+            <TruncatedText className={TABLE_PRICE_STRIKE_CLASS}>
+              {formatPrice(editor.committedPrice)}
+            </TruncatedText>
+            <TruncatedText className={TABLE_PRICE_PRIMARY_CLASS}>
+              {formatPrice(editor.ourPrice)}
+            </TruncatedText>
+          </span>
+        ) : (
+          <span className={TABLE_PRICE_PRIMARY_CLASS}>
+            {formatPrice(editor.ourPrice)}
+          </span>
+        )}
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <span className={TABLE_PRICE_SECONDARY_CLASS}>
+          {formatPrice(market.primaryPrice)}
+        </span>
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <span
+          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+        >
+          {kindBadge.label}
+        </span>
+      </td>
+    </tr>
+  )
+}
+
+function MainCombinedRow({
+  issue,
+  showFixture,
+  onApply,
+}: {
+  issue: MainMarketAlertIssue
+  showFixture: boolean
+  onApply?: CombinedAlertsTableProps['onApplyMainStrength']
+}) {
+  const kindBadge = KIND_BADGE[issue.kind]
+
+  return (
+    <tr className="border-t border-app-border hover:bg-app-muted">
+      <td className={TABLE_CELL_CLASS}>
+        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-app-subtle text-app-text-secondary">
+          Main
+        </span>
+      </td>
+      {showFixture ? (
+        <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
+          <div className="min-w-0">
+            <TruncatedText className="block font-medium text-app-text">
+              {issue.fixtureLabel ?? issue.fixtureId ?? '—'}
+            </TruncatedText>
+            {issue.competition ? (
+              <TruncatedText className="mt-0.5 block text-app-text-muted">
+                {issue.competition}
+              </TruncatedText>
+            ) : null}
+          </div>
+        </td>
+      ) : null}
+      <td className={TABLE_CELL_CLASS}>
+        <div className="min-w-0">
+          <TruncatedText className={`block ${TABLE_PLAYER_NAME_CLASS}`}>
+            {issue.marketLabel}
+          </TruncatedText>
+          <TruncatedText className="mt-0.5 block text-app-text-muted">
+            {issue.columnLabel}
+          </TruncatedText>
+        </div>
+      </td>
+      <td className={`${TABLE_CELL_CLASS} ${TABLE_LABEL_CLASS}`}>
+        <TruncatedText className="block">{issue.sectionLabel}</TruncatedText>
+      </td>
+      <td className={`${TABLE_CELL_CLASS} text-center text-app-text-muted`}>
+        —
+      </td>
+      <td className={`${TABLE_CELL_CLASS} min-w-[10rem]`}>
+        {onApply ? (
+          <MultiParameterStrengthEditor
+            sectionId={issue.sectionId}
+            strengths={issue.strengths}
+            status={issue.sectionStatus}
+            highlightedSlotIndex={issue.strengthSlotIndex}
+            fixtureId={issue.fixtureId}
+            onApply={onApply}
+          />
+        ) : (
+          <span className="text-app-text-muted">—</span>
+        )}
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <span className={TABLE_PRICE_PRIMARY_CLASS}>{formatPrice(issue.bm0)}</span>
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
+          <span className={TABLE_PRICE_SECONDARY_CLASS}>
+            {formatPrice(issue.primary)}
+          </span>
+        </div>
+      </td>
+      <td className={TABLE_CELL_CLASS}>
+        <span
+          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+        >
+          {kindBadge.label}
+        </span>
+      </td>
+    </tr>
+  )
+}
+
+function inferPlayerKind(
+  row: FilteredCellRow,
+  proposals: ProposalMap,
+  strengthMode: StrengthMode,
+  maxStrengthInMatch: number,
+): AlertKind {
+  const market = row.player.markets[row.marketKey]
+  const strength =
+    proposals[proposalKey(row.player.id, row.marketKey)]?.strength ?? market.strength
+  const ourPrice = calculatePriceFromStrength(
+    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+  )
+  const status = getCellHealthStatus(market, ourPrice)
+  return status === 'healthy' ? 'price' : status
+}
+
+export function CombinedAlertsTable({
+  playerRows,
+  mainIssues,
+  proposals,
+  strengthMode,
+  maxStrengthInMatch,
+  showFixtureColumns = false,
+  getCellHandlers,
+  getMarketSuspensionProps,
+  onApplyMainStrength,
+}: CombinedAlertsTableProps) {
+  const showFixture =
+    showFixtureColumns ||
+    playerRows.some((row) => Boolean(row.fixtureId || row.competition)) ||
+    mainIssues.some((issue) => Boolean(issue.fixtureLabel || issue.competition))
+
+  const combinedRows = useMemo((): CombinedRow[] => {
+    const rows: CombinedRow[] = []
+
+    for (const row of playerRows) {
+      const kind = inferPlayerKind(
+        row,
+        proposals,
+        strengthMode,
+        maxStrengthInMatch,
+      )
+      rows.push({
+        type: 'player',
+        sortKey: `0:${row.competition ?? ''}:${row.fixtureId ?? ''}:${row.player.name}:${row.marketLabel}`,
+        row,
+        kind,
+      })
+    }
+
+    for (const issue of mainIssues) {
+      rows.push({
+        type: 'main',
+        sortKey: `1:${issue.competition ?? ''}:${issue.fixtureLabel ?? ''}:${issue.sectionLabel}:${issue.marketLabel}`,
+        issue,
+      })
+    }
+
+    return rows.sort((left, right) => left.sortKey.localeCompare(right.sortKey))
+  }, [playerRows, mainIssues, proposals, strengthMode, maxStrengthInMatch])
+
+  const colCount = showFixture ? 9 : 8
+
+  return (
+    <div className="w-full max-w-full overflow-x-auto rounded-xl border border-app-border bg-app-surface">
+      <table
+        className={`w-full min-w-[56rem] border-collapse text-left ${TABLE_BODY_CLASS}`}
+      >
+        <thead>
+          <tr className="bg-app-muted">
+            <th className={TABLE_HEAD_CELL_CLASS}>Source</th>
+            {showFixture ? (
+              <th className={TABLE_HEAD_CELL_CLASS}>Fixture</th>
+            ) : null}
+            <th className={TABLE_HEAD_CELL_CLASS}>Item</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>
+              <span className="sr-only">Active</span>
+            </th>
+            <th className={`${TABLE_HEAD_CELL_CLASS} min-w-[10rem]`}>
+              Strength
+            </th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Our Price</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Primary</th>
+            <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {combinedRows.length === 0 ? (
+            <tr>
+              <td
+                colSpan={colCount}
+                className="border border-app-border px-4 py-12 text-center text-sm text-app-text-muted"
+              >
+                No issues match the current filters.
+              </td>
+            </tr>
+          ) : (
+            combinedRows.map((entry) => {
+              if (entry.type === 'player') {
+                const { row, kind } = entry
+                const market = row.player.markets[row.marketKey]
+                const suspension = getMarketSuspensionProps(
+                  row.marketKey,
+                  market.suspended,
+                )
+
+                return (
+                  <PlayerCombinedRow
+                    key={`player:${row.cellKey}`}
+                    row={row}
+                    kind={kind}
+                    showFixture={showFixture}
+                    proposedStrength={proposals[row.cellKey]?.strength ?? null}
+                    strengthMode={strengthMode}
+                    maxStrengthInMatch={maxStrengthInMatch}
+                    handlers={getCellHandlers(
+                      row.player.id,
+                      row.marketKey,
+                      row.cellKey,
+                    )}
+                    mainSectionLocked={suspension.mainSectionLocked}
+                    effectivelySuspended={suspension.effectivelySuspended}
+                  />
+                )
+              }
+
+              return (
+                <MainCombinedRow
+                  key={entry.issue.id}
+                  issue={entry.issue}
+                  showFixture={showFixture}
+                  onApply={onApplyMainStrength}
+                />
+              )
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  )
+}
