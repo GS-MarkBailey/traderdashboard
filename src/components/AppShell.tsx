@@ -44,7 +44,7 @@ import { AppHeaderNav, type AppNavSection } from './AppHeaderNav'
 import { FixtureTaxonomyAside } from './FixtureTaxonomyAside'
 import { FixtureInfo } from './FixtureInfo'
 import { FixtureListView } from './FixtureListView'
-import { MainMarketIssuesPanel } from './MainMarketIssuesPanel'
+import { AlertsPanel } from './AlertsPanel'
 import { MarketMonitor } from './MarketMonitor'
 import { PlayerGridTable } from './PlayerGridTable'
 import { ScreenTabs, type AppScreen } from './ScreenTabs'
@@ -371,10 +371,12 @@ export function AppShell() {
                   />
                 </div>
               ) : (
-                <MainMarketIssuesPanel
-                  settings={mainMarkets}
+                <AlertsPanel
+                  players={players}
+                  proposals={proposals}
+                  strengthMode={strengthMode}
+                  mainMarkets={mainMarkets}
                   tier={tier}
-                  onApplySectionStrength={applyMainMarketSectionStrength}
                 />
               )}
             </div>

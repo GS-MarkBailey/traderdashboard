@@ -1,6 +1,6 @@
 import { TABLE_HEADER_CLASS } from '../lib/tableTypography'
 
-export type AppScreen = 'manage' | 'monitor' | 'issues'
+export type AppScreen = 'manage' | 'monitor' | 'alerts'
 
 interface ScreenTabsProps {
   value: AppScreen
@@ -10,7 +10,7 @@ interface ScreenTabsProps {
 const SCREENS: { value: AppScreen; label: string }[] = [
   { value: 'manage', label: 'Manage' },
   { value: 'monitor', label: 'Monitor' },
-  { value: 'issues', label: 'Issues' },
+  { value: 'alerts', label: 'Alerts' },
 ]
 
 export function ScreenTabs({ value, onChange }: ScreenTabsProps) {

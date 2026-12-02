@@ -42,6 +42,8 @@ import {
   buildTradingFixtureBundles,
   getTradingCompetitions,
 } from '../lib/tradingAggregate'
+import { buildTradingAlertsSnapshot } from '../lib/alerts'
+import { AlertsPanel } from './AlertsPanel'
 import { MainMarketsPanel } from './MainMarketsPanel'
 import { PlayerListTable } from './PlayerListTable'
 import { Toolbar } from './Toolbar'
@@ -138,6 +140,18 @@ export function TradingView({ tier }: TradingViewProps) {
     if (players.length === 0) return 0
     return maxStrengthAcrossPlayers(players, getStrengthForCell)
   }, [players, getStrengthForCell])
+
+  const tradingAlertsSnapshot = useMemo(
+    () =>
+      buildTradingAlertsSnapshot(
+        visibleBundles,
+        proposals,
+        strengthMode,
+        maxStrengthInMatch,
+        tier,
+      ),
+    [visibleBundles, proposals, strengthMode, maxStrengthInMatch, tier],
+  )
 
   const filteredCellRows = useMemo(() => {
     if (!bundles) return []
@@ -461,7 +475,9 @@ export function TradingView({ tier }: TradingViewProps) {
           {fixtureCount} fixtures · {competitions.length} competitions
           {activeTab === 'player-props'
             ? ` · ${marketCount.toLocaleString()} player prop rows`
-            : ` · ${visibleBundles.length} main market panels`}
+            : activeTab === 'alerts'
+              ? ` · ${tradingAlertsSnapshot.total.toLocaleString()} open alerts`
+              : ` · ${visibleBundles.length} main market panels`}
         </p>
       </div>
 
@@ -469,7 +485,13 @@ export function TradingView({ tier }: TradingViewProps) {
         <TradingTabs value={activeTab} onChange={setActiveTab} />
       </div>
 
-      {activeTab === 'main-markets' ? (
+      {activeTab === 'alerts' ? (
+        <AlertsPanel
+          tier={tier}
+          snapshot={tradingAlertsSnapshot}
+          description="Aggregated main market and player market issues across trading fixtures"
+        />
+      ) : activeTab === 'main-markets' ? (
         <>
           <div className="flex flex-wrap items-center gap-3 border-b border-app-border bg-app-muted px-4 py-3 sm:px-6">
             <label className="flex items-center gap-2">

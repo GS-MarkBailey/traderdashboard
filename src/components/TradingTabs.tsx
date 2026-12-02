@@ -1,6 +1,6 @@
 import { TABLE_HEADER_CLASS } from '../lib/tableTypography'
 
-export type TradingTab = 'main-markets' | 'player-props'
+export type TradingTab = 'main-markets' | 'player-props' | 'alerts'
 
 interface TradingTabsProps {
   value: TradingTab
@@ -10,6 +10,7 @@ interface TradingTabsProps {
 const TABS: { value: TradingTab; label: string }[] = [
   { value: 'main-markets', label: 'Main Markets' },
   { value: 'player-props', label: 'Player Props' },
+  { value: 'alerts', label: 'Alerts' },
 ]
 
 export function TradingTabs({ value, onChange }: TradingTabsProps) {
