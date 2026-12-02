@@ -54,7 +54,10 @@ import {
   syncMainSectionStrengthsFromPlayerMarket,
 } from '../lib/mainMarketPlayerSync'
 import { TABLE_MICRO_META_CLASS } from '../lib/tableTypography'
-import { CombinedAlertsTable } from './CombinedAlertsTable'
+import {
+  CombinedAlertsTable,
+  type CombinedAlertsLayout,
+} from './CombinedAlertsTable'
 import { ProposalsPopover } from './ProposalsPopover'
 
 interface CellHandlers {
@@ -210,6 +213,8 @@ export function AlertsPanel({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(() => new Set())
+  const [issuesLayout, setIssuesLayout] =
+    useState<CombinedAlertsLayout>('table')
 
   const maxStrengthInMatch = useMemo(
     () => getMaxStrengthInMatch(players, proposals),
@@ -742,15 +747,43 @@ export function AlertsPanel({
         <div className="flex flex-col gap-6 p-4 sm:px-6 sm:pb-6">
           {canEditPlayers || canEditMain ? (
             <section className="min-w-0 w-full">
-              <div className="mb-3">
-                <h3 className="text-[13px] font-semibold text-app-text">
-                  All issues
-                </h3>
-                <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
-                  Player and main market issues in one merged table. Sort any
-                  column to interleave both sources; main strengths show every
-                  section parameter.
-                </p>
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-app-text">
+                    All issues
+                  </h3>
+                  <p className={`mt-1 ${TABLE_MICRO_META_CLASS}`}>
+                    {issuesLayout === 'cards'
+                      ? 'Same merged alerts as individual cards — compare layout against the table view.'
+                      : 'Player and main market issues in one merged table. Sort any column to interleave both sources; main strengths show every section parameter.'}
+                  </p>
+                </div>
+                <div className="flex rounded-lg border border-app-border bg-app-surface p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setIssuesLayout('table')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      issuesLayout === 'table'
+                        ? 'bg-app-subtle text-app-text'
+                        : 'text-app-text-muted hover:bg-app-hover hover:text-app-text'
+                    }`}
+                    aria-pressed={issuesLayout === 'table'}
+                  >
+                    Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIssuesLayout('cards')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      issuesLayout === 'cards'
+                        ? 'bg-app-subtle text-app-text'
+                        : 'text-app-text-muted hover:bg-app-hover hover:text-app-text'
+                    }`}
+                    aria-pressed={issuesLayout === 'cards'}
+                  >
+                    Cards
+                  </button>
+                </div>
               </div>
               <CombinedAlertsTable
                 playerRows={showPlayerSection ? combinedPlayerRows : []}
@@ -759,6 +792,7 @@ export function AlertsPanel({
                 strengthMode={strengthMode}
                 maxStrengthInMatch={maxStrengthInMatch}
                 showFixtureColumns={showFixtureColumns}
+                layout={issuesLayout}
                 getCellHandlers={getCellHandlers}
                 getMarketSuspensionProps={getMarketSuspensionProps}
                 onApplyMainStrength={onApplyMainMarketSectionStrengthProp}

@@ -107,6 +107,8 @@ interface CellHandlers {
   onSuspendedChange: (suspended: boolean) => void
 }
 
+export type CombinedAlertsLayout = 'table' | 'cards'
+
 interface CombinedAlertsTableProps {
   playerRows: FilteredCellRow[]
   mainIssues: MainMarketAlertIssue[]
@@ -114,6 +116,7 @@ interface CombinedAlertsTableProps {
   strengthMode: StrengthMode
   maxStrengthInMatch: number
   showFixtureColumns?: boolean
+  layout?: CombinedAlertsLayout
   getCellHandlers: (
     playerId: string,
     marketKey: MarketKey,
@@ -132,6 +135,24 @@ interface CombinedAlertsTableProps {
     strength: number,
     fixtureId?: string,
   ) => void
+}
+
+const SORT_OPTIONS: Array<{ key: CombinedSortKey; label: string }> = [
+  { key: 'issue', label: 'Issue' },
+  { key: 'source', label: 'Source' },
+  { key: 'fixture', label: 'Fixture' },
+  { key: 'item', label: 'Item' },
+  { key: 'market', label: 'Market' },
+  { key: 'ourPrice', label: 'Our Price' },
+  { key: 'primary', label: 'Primary' },
+]
+
+function FieldLabel({ children }: { children: string }) {
+  return (
+    <p className="text-[9px] font-semibold uppercase tracking-wide text-app-text-muted">
+      {children}
+    </p>
+  )
 }
 
 const KIND_BADGE: Record<AlertKind, { label: string; className: string }> = {
@@ -562,6 +583,250 @@ function MainCombinedRow({
   )
 }
 
+function PlayerCombinedCard({
+  row,
+  kind,
+  showFixture,
+  proposedStrength,
+  strengthMode,
+  maxStrengthInMatch,
+  handlers,
+  mainSectionLocked,
+  effectivelySuspended,
+}: {
+  row: FilteredCellRow
+  kind: AlertKind
+  showFixture: boolean
+  proposedStrength: number | null
+  strengthMode: StrengthMode
+  maxStrengthInMatch: number
+  handlers: CellHandlers
+  mainSectionLocked: boolean
+  effectivelySuspended: boolean
+}) {
+  const market = row.player.markets[row.marketKey]
+  const editor = useMarketCellEditor({
+    cellKey: row.cellKey,
+    market,
+    proposedStrength,
+    strengthMode,
+    maxStrengthInMatch,
+    effectivelySuspended,
+    onProposeStrength: handlers.onProposeStrength,
+    onSubmitProposals: handlers.onSubmitProposals,
+    onNavigateToNextAttention: handlers.onNavigateToNextAttention,
+  })
+  const kindBadge = KIND_BADGE[kind]
+
+  return (
+    <article
+      className={`flex min-w-0 flex-col gap-3 rounded-xl border border-app-border p-3 ${editor.rowBg}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+          Player
+        </span>
+        <span
+          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+        >
+          {kindBadge.label}
+        </span>
+      </div>
+
+      {showFixture ? (
+        <div>
+          <FieldLabel>Fixture</FieldLabel>
+          <div className="mt-1">
+            <FixtureCell
+              fixtureId={row.fixtureId}
+              fixtureLabel={row.fixtureLabel}
+              competition={row.competition}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <FieldLabel>Item</FieldLabel>
+          <div className="mt-1 flex min-w-0 items-center gap-1.5">
+            <span className={tableTeamBadgeClass(row.player.team)}>
+              {row.player.teamBadge}
+            </span>
+            <TruncatedText className={TABLE_PLAYER_NAME_CLASS}>
+              {row.player.name}
+            </TruncatedText>
+          </div>
+        </div>
+        <div className="min-w-0">
+          <FieldLabel>Market</FieldLabel>
+          <TruncatedText className={`mt-1 block ${TABLE_LABEL_CLASS}`}>
+            {row.marketLabel}
+          </TruncatedText>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3">
+        <div>
+          <FieldLabel>Active</FieldLabel>
+          <label
+            className={`mt-1 inline-flex items-center ${mainSectionLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+          >
+            <input
+              type="checkbox"
+              checked={!market.suspended}
+              disabled={mainSectionLocked}
+              onChange={(e) => handlers.onSuspendedChange(!e.target.checked)}
+              className="h-3 w-3 rounded-[2px] border-[#cbd5e1] text-[#2563eb] focus:ring-[#2563eb] focus:ring-offset-0 disabled:cursor-not-allowed"
+              aria-label="Market active"
+            />
+          </label>
+        </div>
+        <div className="min-w-0">
+          <FieldLabel>Strength</FieldLabel>
+          <input
+            ref={editor.strengthInputRef}
+            type="text"
+            inputMode="decimal"
+            data-strength-input
+            data-cell-key={row.cellKey}
+            value={editor.strengthDraft}
+            onChange={(e) => editor.handleStrengthChange(e.target.value)}
+            onFocus={editor.handleStrengthFocus}
+            onBlur={editor.handleStrengthBlur}
+            onKeyDown={editor.handleStrengthKeyDown}
+            onKeyUp={editor.handleStrengthKeyUp}
+            className={`mt-1 ${tableStrengthInputClass(editor.hasStrengthValue)}`}
+            aria-label="Strength"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <FieldLabel>Our Price</FieldLabel>
+          <div className="mt-1">
+            {editor.showAsProposed && editor.committedPrice !== editor.ourPrice ? (
+              <span className="flex min-w-0 items-baseline gap-1">
+                <TruncatedText className={TABLE_PRICE_STRIKE_CLASS}>
+                  {formatPrice(editor.committedPrice)}
+                </TruncatedText>
+                <TruncatedText className={TABLE_PRICE_PRIMARY_CLASS}>
+                  {formatPrice(editor.ourPrice)}
+                </TruncatedText>
+              </span>
+            ) : (
+              <span className={TABLE_PRICE_PRIMARY_CLASS}>
+                {formatPrice(editor.ourPrice)}
+              </span>
+            )}
+          </div>
+        </div>
+        <div>
+          <FieldLabel>Primary</FieldLabel>
+          <span className={`mt-1 inline-block ${TABLE_PRICE_SECONDARY_CLASS}`}>
+            {formatPrice(market.primaryPrice)}
+          </span>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function MainCombinedCard({
+  issue,
+  showFixture,
+  onApply,
+}: {
+  issue: MainMarketAlertIssue
+  showFixture: boolean
+  onApply?: CombinedAlertsTableProps['onApplyMainStrength']
+}) {
+  const kindBadge = KIND_BADGE[issue.kind]
+
+  return (
+    <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-app-border bg-app-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex rounded px-2 py-0.5 text-[10px] font-medium bg-app-subtle text-app-text-secondary">
+          Main
+        </span>
+        <span
+          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${kindBadge.className}`}
+        >
+          {kindBadge.label}
+        </span>
+      </div>
+
+      {showFixture ? (
+        <div>
+          <FieldLabel>Fixture</FieldLabel>
+          <div className="mt-1">
+            <FixtureCell
+              fixtureId={issue.fixtureId}
+              fixtureLabel={issue.fixtureLabel}
+              competition={issue.competition}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <FieldLabel>Item</FieldLabel>
+          <TruncatedText className={`mt-1 block ${TABLE_PLAYER_NAME_CLASS}`}>
+            {issue.marketLabel}
+          </TruncatedText>
+          <TruncatedText className="mt-0.5 block text-app-text-muted">
+            {issue.columnLabel}
+          </TruncatedText>
+        </div>
+        <div className="min-w-0">
+          <FieldLabel>Market</FieldLabel>
+          <TruncatedText className={`mt-1 block ${TABLE_LABEL_CLASS}`}>
+            {issue.sectionLabel}
+          </TruncatedText>
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel>Strength</FieldLabel>
+        <div className="mt-1">
+          {onApply ? (
+            <MultiParameterStrengthEditor
+              sectionId={issue.sectionId}
+              strengths={issue.strengths}
+              status={issue.sectionStatus}
+              highlightedSlotIndex={issue.strengthSlotIndex}
+              fixtureId={issue.fixtureId}
+              onApply={onApply}
+            />
+          ) : (
+            <span className="text-app-text-muted">—</span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <FieldLabel>Our Price</FieldLabel>
+          <span className={`mt-1 inline-block ${TABLE_PRICE_PRIMARY_CLASS}`}>
+            {formatPrice(issue.bm0)}
+          </span>
+        </div>
+        <div>
+          <FieldLabel>Primary</FieldLabel>
+          <div className="mt-1 flex min-w-0 items-center gap-1.5">
+            <BookmakerLogo bookmaker={issue.bookmaker} size="xs" />
+            <span className={TABLE_PRICE_SECONDARY_CLASS}>
+              {formatPrice(issue.primary)}
+            </span>
+          </div>
+        </div>
+      </div>
+    </article>
+  )
+}
+
 function inferPlayerKind(
   row: FilteredCellRow,
   strengthMode: StrengthMode,
@@ -582,6 +847,7 @@ export function CombinedAlertsTable({
   strengthMode,
   maxStrengthInMatch,
   showFixtureColumns = false,
+  layout = 'table',
   getCellHandlers,
   getMarketSuspensionProps,
   onApplyMainStrength,
@@ -720,6 +986,95 @@ export function CombinedAlertsTable({
 
   const colCount = showFixture ? 9 : 8
 
+  const renderEntry = (entry: CombinedRow) => {
+    if (entry.type === 'player') {
+      const { row, kind } = entry
+      const market = row.player.markets[row.marketKey]
+      const suspension = getMarketSuspensionProps(row.marketKey, market.suspended)
+      const shared = {
+        row,
+        kind,
+        showFixture,
+        proposedStrength: proposals[row.cellKey]?.strength ?? null,
+        strengthMode,
+        maxStrengthInMatch,
+        handlers: getCellHandlers(row.player.id, row.marketKey, row.cellKey),
+        mainSectionLocked: suspension.mainSectionLocked,
+        effectivelySuspended: suspension.effectivelySuspended,
+      }
+
+      return layout === 'cards' ? (
+        <PlayerCombinedCard key={`player:${row.cellKey}`} {...shared} />
+      ) : (
+        <PlayerCombinedRow key={`player:${row.cellKey}`} {...shared} />
+      )
+    }
+
+    return layout === 'cards' ? (
+      <MainCombinedCard
+        key={entry.issue.id}
+        issue={entry.issue}
+        showFixture={showFixture}
+        onApply={onApplyMainStrength}
+      />
+    ) : (
+      <MainCombinedRow
+        key={entry.issue.id}
+        issue={entry.issue}
+        showFixture={showFixture}
+        onApply={onApplyMainStrength}
+      />
+    )
+  }
+
+  if (layout === 'cards') {
+    const visibleSortOptions = showFixture
+      ? SORT_OPTIONS
+      : SORT_OPTIONS.filter((option) => option.key !== 'fixture')
+
+    return (
+      <div className="min-w-0 w-full">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-medium text-app-text-muted">
+            Sort by
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {visibleSortOptions.map((option) => {
+              const active = sortKey === option.key
+              return (
+                <button
+                  key={option.key}
+                  type="button"
+                  onClick={() => handleSort(option.key)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'border-app-text bg-app-text text-app-surface'
+                      : 'border-app-border bg-app-surface text-app-text-secondary hover:border-app-input-border hover:text-app-text'
+                  }`}
+                >
+                  {option.label}
+                  {active ? (
+                    <span aria-hidden>{sortDirection === 'asc' ? '▲' : '▼'}</span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {combinedRows.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-app-input-border px-4 py-12 text-center text-sm text-app-text-muted">
+            No issues match the current filters.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {combinedRows.map((entry) => renderEntry(entry))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="w-full max-w-full overflow-x-auto rounded-xl border border-app-border bg-app-surface">
       <table
@@ -797,44 +1152,7 @@ export function CombinedAlertsTable({
               </td>
             </tr>
           ) : (
-            combinedRows.map((entry) => {
-              if (entry.type === 'player') {
-                const { row, kind } = entry
-                const market = row.player.markets[row.marketKey]
-                const suspension = getMarketSuspensionProps(
-                  row.marketKey,
-                  market.suspended,
-                )
-
-                return (
-                  <PlayerCombinedRow
-                    key={`player:${row.cellKey}`}
-                    row={row}
-                    kind={kind}
-                    showFixture={showFixture}
-                    proposedStrength={proposals[row.cellKey]?.strength ?? null}
-                    strengthMode={strengthMode}
-                    maxStrengthInMatch={maxStrengthInMatch}
-                    handlers={getCellHandlers(
-                      row.player.id,
-                      row.marketKey,
-                      row.cellKey,
-                    )}
-                    mainSectionLocked={suspension.mainSectionLocked}
-                    effectivelySuspended={suspension.effectivelySuspended}
-                  />
-                )
-              }
-
-              return (
-                <MainCombinedRow
-                  key={entry.issue.id}
-                  issue={entry.issue}
-                  showFixture={showFixture}
-                  onApply={onApplyMainStrength}
-                />
-              )
-            })
+            combinedRows.map((entry) => renderEntry(entry))
           )}
         </tbody>
       </table>
