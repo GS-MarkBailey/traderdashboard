@@ -231,6 +231,7 @@ export function buildPlayerAlertRows(
   maxStrengthInMatch: number,
   options?: {
     fixtureId?: string
+    fixtureLabel?: string
     competition?: string
     kindFilter?: AlertKind | 'all'
   },
@@ -255,6 +256,7 @@ export function buildPlayerAlertRows(
         marketLabel: column.label,
         cellKey: proposalKey(player.id, column.key),
         fixtureId: options?.fixtureId,
+        fixtureLabel: options?.fixtureLabel,
         competition: options?.competition,
       })
     }
@@ -281,6 +283,7 @@ export function buildTradingPlayerAlertRows(
         maxStrengthInMatch,
         {
           fixtureId: bundle.fixtureId,
+          fixtureLabel: `${bundle.fixture.homeTeam} vs ${bundle.fixture.awayTeam}`,
           competition: bundle.competition,
           kindFilter,
         },

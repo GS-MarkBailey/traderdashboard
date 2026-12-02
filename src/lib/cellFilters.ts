@@ -24,6 +24,7 @@ export interface FilteredCellRow {
   marketLabel: string
   cellKey: string
   fixtureId?: string
+  fixtureLabel?: string
   competition?: string
 }
 
@@ -206,6 +207,7 @@ export function filterTradingCellRows(
           marketLabel: column.label,
           cellKey: proposalKey(player.id, column.key),
           fixtureId: bundle.fixtureId,
+          fixtureLabel: `${bundle.fixture.homeTeam} vs ${bundle.fixture.awayTeam}`,
           competition: bundle.competition,
         })
       }

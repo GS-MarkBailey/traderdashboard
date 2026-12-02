@@ -63,6 +63,43 @@ const ISSUE_SORT_PRIORITY: Record<AlertKind, number> = {
   suspended: 4,
 }
 
+function fixtureSortKey(
+  competition?: string,
+  fixtureId?: string,
+  fixtureLabel?: string,
+): string {
+  return `${competition ?? ''}\0${fixtureId ?? ''}\0${fixtureLabel ?? ''}`.trim()
+}
+
+function FixtureCell({
+  fixtureId,
+  fixtureLabel,
+  competition,
+}: {
+  fixtureId?: string
+  fixtureLabel?: string
+  competition?: string
+}) {
+  const title = fixtureLabel || fixtureId || '—'
+  const metaParts = [
+    competition,
+    fixtureLabel && fixtureId ? fixtureId : null,
+  ].filter(Boolean)
+
+  return (
+    <div className="min-w-0">
+      <TruncatedText className="block font-medium text-app-text">
+        {title}
+      </TruncatedText>
+      {metaParts.length > 0 ? (
+        <TruncatedText className="mt-0.5 block text-app-text-muted">
+          {metaParts.join(' · ')}
+        </TruncatedText>
+      ) : null}
+    </div>
+  )
+}
+
 interface CellHandlers {
   onProposeStrength: (strength: number) => void
   onSubmitProposals: (strength: number) => void
@@ -363,16 +400,11 @@ function PlayerCombinedRow({
       </td>
       {showFixture ? (
         <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-          <div className="min-w-0">
-            <TruncatedText className="block font-medium text-app-text">
-              {row.fixtureId ?? '—'}
-            </TruncatedText>
-            {row.competition ? (
-              <TruncatedText className="mt-0.5 block text-app-text-muted">
-                {row.competition}
-              </TruncatedText>
-            ) : null}
-          </div>
+          <FixtureCell
+            fixtureId={row.fixtureId}
+            fixtureLabel={row.fixtureLabel}
+            competition={row.competition}
+          />
         </td>
       ) : null}
       <td className={TABLE_CELL_CLASS}>
@@ -471,16 +503,11 @@ function MainCombinedRow({
       </td>
       {showFixture ? (
         <td className={`${TABLE_CELL_CLASS} text-app-text-secondary`}>
-          <div className="min-w-0">
-            <TruncatedText className="block font-medium text-app-text">
-              {issue.fixtureLabel ?? issue.fixtureId ?? '—'}
-            </TruncatedText>
-            {issue.competition ? (
-              <TruncatedText className="mt-0.5 block text-app-text-muted">
-                {issue.competition}
-              </TruncatedText>
-            ) : null}
-          </div>
+          <FixtureCell
+            fixtureId={issue.fixtureId}
+            fixtureLabel={issue.fixtureLabel}
+            competition={issue.competition}
+          />
         </td>
       ) : null}
       <td className={TABLE_CELL_CLASS}>
@@ -561,8 +588,12 @@ export function CombinedAlertsTable({
 }: CombinedAlertsTableProps) {
   const showFixture =
     showFixtureColumns ||
-    playerRows.some((row) => Boolean(row.fixtureId || row.competition)) ||
-    mainIssues.some((issue) => Boolean(issue.fixtureLabel || issue.competition))
+    playerRows.some((row) =>
+      Boolean(row.fixtureId || row.fixtureLabel || row.competition),
+    ) ||
+    mainIssues.some((issue) =>
+      Boolean(issue.fixtureId || issue.fixtureLabel || issue.competition),
+    )
 
   const [sortKey, setSortKey] = useState<CombinedSortKey>('issue')
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
@@ -580,7 +611,7 @@ export function CombinedAlertsTable({
       const kind = inferPlayerKind(row, strengthMode, maxStrengthInMatch)
       rows.push({
         type: 'player',
-        sortKey: `${row.competition ?? ''}:${row.fixtureId ?? ''}:${row.player.name}:${row.marketLabel}`,
+        sortKey: `${fixtureSortKey(row.competition, row.fixtureId, row.fixtureLabel)}:${row.player.name}:${row.marketLabel}`,
         row,
         kind,
       })
@@ -589,7 +620,7 @@ export function CombinedAlertsTable({
     for (const issue of mainIssues) {
       rows.push({
         type: 'main',
-        sortKey: `${issue.competition ?? ''}:${issue.fixtureId ?? issue.fixtureLabel ?? ''}:${issue.marketLabel}:${issue.columnLabel}`,
+        sortKey: `${fixtureSortKey(issue.competition, issue.fixtureId, issue.fixtureLabel)}:${issue.marketLabel}:${issue.columnLabel}`,
         issue,
       })
     }
@@ -610,7 +641,11 @@ export function CombinedAlertsTable({
           case 'source':
             return 'Player'
           case 'fixture':
-            return `${entry.row.competition ?? ''}\0${entry.row.fixtureId ?? ''}`.trim()
+            return fixtureSortKey(
+              entry.row.competition,
+              entry.row.fixtureId,
+              entry.row.fixtureLabel,
+            )
           case 'item':
             return entry.row.player.name
           case 'market':
@@ -628,8 +663,11 @@ export function CombinedAlertsTable({
         case 'source':
           return 'Main'
         case 'fixture':
-          // Same fixture identity as player rows so sorting merges both sources.
-          return `${entry.issue.competition ?? ''}\0${entry.issue.fixtureId ?? ''}`.trim()
+          return fixtureSortKey(
+            entry.issue.competition,
+            entry.issue.fixtureId,
+            entry.issue.fixtureLabel,
+          )
         case 'item':
           return `${entry.issue.marketLabel} ${entry.issue.columnLabel}`
         case 'market':
