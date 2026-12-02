@@ -26,6 +26,11 @@ import {
   type MainMarketColumnStatus,
 } from '../lib/mainMarketHealth'
 import {
+  compareSortValues,
+  nextSortState,
+  type SortDirection,
+} from '../lib/tableSort'
+import {
   TABLE_BODY_CLASS,
   TABLE_CELL_CLASS,
   TABLE_HEAD_CELL_CLASS,
@@ -35,7 +40,26 @@ import {
   tableStrengthInputClass,
 } from '../lib/tableTypography'
 import { BookmakerLogo } from './BookmakerLogo'
+import { SortableTableHeader } from './SortableTableHeader'
 import { TruncatedText } from './TruncatedText'
+
+type MainIssueSortKey =
+  | 'fixture'
+  | 'section'
+  | 'market'
+  | 'outcome'
+  | 'ourPrice'
+  | 'bookmaker'
+  | 'issue'
+
+const MAIN_ISSUE_PRIORITY: Record<
+  Exclude<MainMarketColumnStatus, 'healthy' | 'closed'>,
+  number
+> = {
+  unpriced: 0,
+  price: 1,
+  suspended: 2,
+}
 
 interface MainMarketIssuesPanelProps {
   settings?: MainMarketSettings
@@ -301,6 +325,15 @@ export function MainMarketIssuesPanel({
 
   const showFixture = resolvedBundles.some((bundle) => Boolean(bundle.fixtureLabel))
 
+  const [sortKey, setSortKey] = useState<MainIssueSortKey>('issue')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
+
+  const handleSort = (key: MainIssueSortKey) => {
+    const next = nextSortState(sortKey, sortDirection, key)
+    setSortKey(next.key)
+    setSortDirection(next.direction)
+  }
+
   const visibleIssues = useMemo(() => {
     const issues: VisibleMainIssue[] = []
 
@@ -320,8 +353,42 @@ export function MainMarketIssuesPanel({
       }
     }
 
-    return issues
-  }, [resolvedBundles, tier, kindFilter])
+    return issues.sort((left, right) => {
+      const valueFor = (issue: VisibleMainIssue): string | number | null => {
+        switch (sortKey) {
+          case 'fixture':
+            return `${issue.competition ?? ''} ${issue.fixtureLabel ?? ''}`.trim()
+          case 'section':
+            return issue.sectionLabel
+          case 'market':
+            return issue.marketLabel
+          case 'outcome':
+            return issue.columnLabel
+          case 'ourPrice':
+            return issue.bm0
+          case 'bookmaker':
+            return issue.bookmaker
+          case 'issue':
+            return MAIN_ISSUE_PRIORITY[
+              issue.status as Exclude<MainMarketColumnStatus, 'healthy' | 'closed'>
+            ]
+        }
+      }
+
+      const primary = compareSortValues(
+        valueFor(left),
+        valueFor(right),
+        sortDirection,
+      )
+      if (primary !== 0) return primary
+
+      return (
+        left.sectionLabel.localeCompare(right.sectionLabel) ||
+        left.marketLabel.localeCompare(right.marketLabel) ||
+        left.columnIndex - right.columnIndex
+      )
+    })
+  }, [resolvedBundles, tier, kindFilter, sortKey, sortDirection])
 
   const summary =
     description ??
@@ -337,15 +404,57 @@ export function MainMarketIssuesPanel({
         <thead>
           <tr className="bg-app-muted">
             {showFixture ? (
-              <th className={TABLE_HEAD_CELL_CLASS}>Fixture</th>
+              <SortableTableHeader
+                label="Fixture"
+                columnKey="fixture"
+                activeKey={sortKey}
+                direction={sortDirection}
+                onSort={handleSort}
+              />
             ) : null}
-            <th className={TABLE_HEAD_CELL_CLASS}>Section</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Outcome</th>
+            <SortableTableHeader
+              label="Section"
+              columnKey="section"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Market"
+              columnKey="market"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Outcome"
+              columnKey="outcome"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
             <th className={`${TABLE_HEAD_CELL_CLASS} min-w-[10rem]`}>Strength</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Our price</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Bookmaker</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
+            <SortableTableHeader
+              label="Our price"
+              columnKey="ourPrice"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Bookmaker"
+              columnKey="bookmaker"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Issue"
+              columnKey="issue"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
           </tr>
         </thead>
         <tbody>

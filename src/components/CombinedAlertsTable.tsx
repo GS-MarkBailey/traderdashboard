@@ -26,6 +26,11 @@ import {
 import type { ProposalMap } from '../lib/proposals'
 import { useMarketCellEditor } from '../hooks/useMarketCellEditor'
 import {
+  compareSortValues,
+  nextSortState,
+  type SortDirection,
+} from '../lib/tableSort'
+import {
   TABLE_BODY_CLASS,
   TABLE_CELL_CLASS,
   TABLE_HEAD_CELL_CLASS,
@@ -38,7 +43,25 @@ import {
   tableTeamBadgeClass,
 } from '../lib/tableTypography'
 import { BookmakerLogo } from './BookmakerLogo'
+import { SortableTableHeader } from './SortableTableHeader'
 import { TruncatedText } from './TruncatedText'
+
+type CombinedSortKey =
+  | 'source'
+  | 'fixture'
+  | 'item'
+  | 'market'
+  | 'issue'
+  | 'ourPrice'
+  | 'primary'
+
+const ISSUE_SORT_PRIORITY: Record<AlertKind, number> = {
+  unpriced: 0,
+  multiple: 1,
+  price: 2,
+  line: 3,
+  suspended: 4,
+}
 
 interface CellHandlers {
   onProposeStrength: (strength: number) => void
@@ -541,6 +564,15 @@ export function CombinedAlertsTable({
     playerRows.some((row) => Boolean(row.fixtureId || row.competition)) ||
     mainIssues.some((issue) => Boolean(issue.fixtureLabel || issue.competition))
 
+  const [sortKey, setSortKey] = useState<CombinedSortKey>('issue')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
+
+  const handleSort = (key: CombinedSortKey) => {
+    const next = nextSortState(sortKey, sortDirection, key)
+    setSortKey(next.key)
+    setSortDirection(next.direction)
+  }
+
   const combinedRows = useMemo((): CombinedRow[] => {
     const rows: CombinedRow[] = []
 
@@ -562,8 +594,72 @@ export function CombinedAlertsTable({
       })
     }
 
-    return rows.sort((left, right) => left.sortKey.localeCompare(right.sortKey))
-  }, [playerRows, mainIssues, strengthMode, maxStrengthInMatch])
+    const valueFor = (
+      entry: CombinedRow,
+      key: CombinedSortKey,
+    ): string | number | null => {
+      if (entry.type === 'player') {
+        const market = entry.row.player.markets[entry.row.marketKey]
+        const proposalStrength = proposals[entry.row.cellKey]?.strength
+        const strength = proposalStrength ?? market.strength
+        const ourPrice = calculatePriceFromStrength(
+          getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+        )
+
+        switch (key) {
+          case 'source':
+            return 'Player'
+          case 'fixture':
+            return `${entry.row.competition ?? ''} ${entry.row.fixtureId ?? ''}`.trim()
+          case 'item':
+            return entry.row.player.name
+          case 'market':
+            return entry.row.marketLabel
+          case 'issue':
+            return ISSUE_SORT_PRIORITY[entry.kind]
+          case 'ourPrice':
+            return ourPrice
+          case 'primary':
+            return market.primaryPrice
+        }
+      }
+
+      switch (key) {
+        case 'source':
+          return 'Main'
+        case 'fixture':
+          return `${entry.issue.competition ?? ''} ${entry.issue.fixtureLabel ?? ''}`.trim()
+        case 'item':
+          return `${entry.issue.marketLabel} ${entry.issue.columnLabel}`
+        case 'market':
+          return entry.issue.sectionLabel
+        case 'issue':
+          return ISSUE_SORT_PRIORITY[entry.issue.kind]
+        case 'ourPrice':
+          return entry.issue.bm0
+        case 'primary':
+          return entry.issue.primary
+      }
+    }
+
+    return rows.sort((left, right) => {
+      const primary = compareSortValues(
+        valueFor(left, sortKey),
+        valueFor(right, sortKey),
+        sortDirection,
+      )
+      if (primary !== 0) return primary
+      return left.sortKey.localeCompare(right.sortKey)
+    })
+  }, [
+    playerRows,
+    mainIssues,
+    proposals,
+    strengthMode,
+    maxStrengthInMatch,
+    sortKey,
+    sortDirection,
+  ])
 
   const colCount = showFixture ? 9 : 8
 
@@ -574,21 +670,63 @@ export function CombinedAlertsTable({
       >
         <thead>
           <tr className="bg-app-muted">
-            <th className={TABLE_HEAD_CELL_CLASS}>Source</th>
+            <SortableTableHeader
+              label="Source"
+              columnKey="source"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
             {showFixture ? (
-              <th className={TABLE_HEAD_CELL_CLASS}>Fixture</th>
+              <SortableTableHeader
+                label="Fixture"
+                columnKey="fixture"
+                activeKey={sortKey}
+                direction={sortDirection}
+                onSort={handleSort}
+              />
             ) : null}
-            <th className={TABLE_HEAD_CELL_CLASS}>Item</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Market</th>
+            <SortableTableHeader
+              label="Item"
+              columnKey="item"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Market"
+              columnKey="market"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
             <th className={TABLE_HEAD_CELL_CLASS}>
               <span className="sr-only">Active</span>
             </th>
             <th className={`${TABLE_HEAD_CELL_CLASS} min-w-[10rem]`}>
               Strength
             </th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Our Price</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Primary</th>
-            <th className={TABLE_HEAD_CELL_CLASS}>Issue</th>
+            <SortableTableHeader
+              label="Our Price"
+              columnKey="ourPrice"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Primary"
+              columnKey="primary"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
+            <SortableTableHeader
+              label="Issue"
+              columnKey="issue"
+              activeKey={sortKey}
+              direction={sortDirection}
+              onSort={handleSort}
+            />
           </tr>
         </thead>
         <tbody>
