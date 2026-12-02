@@ -24,7 +24,6 @@ import {
   parseStrengthInput,
 } from '../lib/pricing'
 import type { ProposalMap } from '../lib/proposals'
-import { proposalKey } from '../lib/proposals'
 import { useMarketCellEditor } from '../hooks/useMarketCellEditor'
 import {
   TABLE_BODY_CLASS,
@@ -515,15 +514,12 @@ function MainCombinedRow({
 
 function inferPlayerKind(
   row: FilteredCellRow,
-  proposals: ProposalMap,
   strengthMode: StrengthMode,
   maxStrengthInMatch: number,
 ): AlertKind {
   const market = row.player.markets[row.marketKey]
-  const strength =
-    proposals[proposalKey(row.player.id, row.marketKey)]?.strength ?? market.strength
   const ourPrice = calculatePriceFromStrength(
-    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+    getEffectiveStrength(market.strength, strengthMode, maxStrengthInMatch),
   )
   const status = getCellHealthStatus(market, ourPrice)
   return status === 'healthy' ? 'price' : status
@@ -549,12 +545,7 @@ export function CombinedAlertsTable({
     const rows: CombinedRow[] = []
 
     for (const row of playerRows) {
-      const kind = inferPlayerKind(
-        row,
-        proposals,
-        strengthMode,
-        maxStrengthInMatch,
-      )
+      const kind = inferPlayerKind(row, strengthMode, maxStrengthInMatch)
       rows.push({
         type: 'player',
         sortKey: `0:${row.competition ?? ''}:${row.fixtureId ?? ''}:${row.player.name}:${row.marketLabel}`,
@@ -572,7 +563,7 @@ export function CombinedAlertsTable({
     }
 
     return rows.sort((left, right) => left.sortKey.localeCompare(right.sortKey))
-  }, [playerRows, mainIssues, proposals, strengthMode, maxStrengthInMatch])
+  }, [playerRows, mainIssues, strengthMode, maxStrengthInMatch])
 
   const colCount = showFixture ? 9 : 8
 

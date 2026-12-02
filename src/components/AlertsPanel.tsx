@@ -175,17 +175,14 @@ function FilterChip({
 function rowMatchesKind(
   row: FilteredCellRow,
   kindFilter: KindFilter,
-  proposals: ProposalMap,
   strengthMode: StrengthMode,
   maxStrengthInMatch: number,
 ): boolean {
   if (kindFilter === 'all') return true
 
   const market = row.player.markets[row.marketKey]
-  const strength =
-    proposals[proposalKey(row.player.id, row.marketKey)]?.strength ?? market.strength
   const ourPrice = calculatePriceFromStrength(
-    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+    getEffectiveStrength(market.strength, strengthMode, maxStrengthInMatch),
   )
   return getCellHealthStatus(market, ourPrice) === kindFilter
 }
@@ -279,7 +276,7 @@ export function AlertsPanel({
       })
 
     return rows.filter((row) =>
-      rowMatchesKind(row, kindFilter, proposals, strengthMode, maxStrengthInMatch),
+      rowMatchesKind(row, kindFilter, strengthMode, maxStrengthInMatch),
     )
   }, [
     playerIssueRowsProp,

@@ -144,7 +144,7 @@ function emptyByKind(): Record<AlertKind, number> {
 
 export function buildAlertsSnapshot(
   players: Player[],
-  proposals: ProposalMap,
+  _proposals: ProposalMap,
   strengthMode: StrengthMode,
   maxStrengthInMatch: number,
   mainMarkets: MainMarketSettings,
@@ -153,9 +153,10 @@ export function buildAlertsSnapshot(
   const alerts: AggregatedAlert[] = []
 
   if (shouldShowPlayerMarketsForTier(tier) && players.length > 0) {
+    // Committed strengths only — pending proposals must not clear open alerts.
     const playerSnapshot = buildMarketHealthSnapshot(
       players,
-      proposals,
+      {},
       strengthMode,
       maxStrengthInMatch,
     )
@@ -209,24 +210,23 @@ export function buildAlertsSnapshot(
   }
 }
 
+/** Alert membership uses committed strength so pending proposals do not hide rows. */
 function playerCellKind(
   player: Player,
   marketKey: MarketKey,
-  proposals: ProposalMap,
   strengthMode: StrengthMode,
   maxStrengthInMatch: number,
 ): AlertKind | null {
   const market = player.markets[marketKey]
-  const strength = proposals[proposalKey(player.id, marketKey)]?.strength ?? market.strength
   const ourPrice = calculatePriceFromStrength(
-    getEffectiveStrength(strength, strengthMode, maxStrengthInMatch),
+    getEffectiveStrength(market.strength, strengthMode, maxStrengthInMatch),
   )
   return playerKind(getCellHealthStatus(market, ourPrice))
 }
 
 export function buildPlayerAlertRows(
   players: Player[],
-  proposals: ProposalMap,
+  _proposals: ProposalMap,
   strengthMode: StrengthMode,
   maxStrengthInMatch: number,
   options?: {
@@ -243,7 +243,6 @@ export function buildPlayerAlertRows(
       const kind = playerCellKind(
         player,
         column.key,
-        proposals,
         strengthMode,
         maxStrengthInMatch,
       )
